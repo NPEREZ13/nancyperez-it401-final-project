@@ -1,0 +1,52 @@
+<section class="decision-support" aria-labelledby="decision-heading" data-display-url="{{ url_for('decisions.display', session_id=decision_session.id) }}" data-csrf="{{ session.decision_csrf }}">
+    <p class="eyebrow">Decision support</p>
+    <h2 id="decision-heading">Which threat should I investigate first?</h2>
+    <p>Documented severity determines investigation priority. Search relevance measures matching to the request and breaks severity ties. Evidence confidence and freshness are separate assessments.</p>
+    <p>This is a review aid: you choose which threat to investigate. Low confidence calls for evidence verification before acting.</p>
+    <a class="button" href="#user-decision-heading">Record an investigation choice</a>
+    <p>Saved decision session <a href="{{ url_for('decisions.detail', session_id=decision_session.id) }}">#{{ decision_session.id }}</a>. This assessment is frozen as presented; its evidence remains linked to A5 summary #{{ stored.id }}.</p>
+    {% for notice in decision.notices %}<p class="coverage-notice">{{ notice }}</p>{% endfor %}
+    <div class="decision-options">
+        {% for option in decision.options %}
+        <article class="source-record decision-option" aria-labelledby="option-{{ option.record_id }}">
+            <p class="eyebrow">{% if option.recommended %}Investigate first — provisional recommendation{% elif option.eligible %}Alternative{% else %}Alternative requiring evidence review{% endif %}</p>
+            <h3 id="option-{{ option.record_id }}">{{ option.name }} — #{{ option.record_id }}</h3>
+            <p>{{ option.reason }}</p>
+            <p><a href="{{ url_for('decisions.evidence', session_id=decision_session.id, record_id=option.record_id) }}">Threat details and evidence #{{ option.record_id }}</a>
+                · <a href="#mitigation-{{ option.record_id }}">Documented mitigation #{{ option.record_id }}</a></p>
+            <dl>
+                <div><dt>Documented severity</dt><dd>{{ option.severity }}</dd></div>
+                <div><dt>Search relevance</dt><dd>{{ option.relevance_label }}</dd></div>
+                <div><dt>Evidence confidence</dt><dd data-displayed-option="{{ option.option_id }}">{{ option.confidence }} — a rule-based evidence assessment, not a probability of attack or model correctness.</dd></div>
+                <div><dt>Freshness</dt><dd>{{ option.freshness }}: {{ option.freshness_reason }}</dd></div>
+            </dl>
+            <ul>{% for reason in option.confidence_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>
+            <p>{{ option.tradeoff }}</p>
+            <h4>Validated A5 findings</h4>
+            <p>These cited findings may describe several records together; citation validation does not prove factual accuracy.</p>
+            {% for finding in option.findings %}
+            <p class="record-text">{{ finding.finding }}</p>
+            <p>Supporting threats:
+                {% for source_id in finding.supporting_record_ids %}
+                <a href="#source-{{ source_id }}">Snapshot #{{ source_id }}</a>
+                {% if decision.source_links.get(source_id) %}<a href="{{ decision.source_links.get(source_id) }}" rel="noopener noreferrer">Original source for #{{ source_id }}</a>{% endif %}
+                {% endfor %}
+            </p>
+            {% endfor %}
+            <h4>Available next step from the record</h4>
+            <p class="record-text">{{ option.mitigation or 'No documented mitigation is available in this snapshot.' }}</p>
+            <p>Stored guidance; review its applicability before using it.</p>
+            <a href="#source-{{ option.record_id }}">Inspect exact evidence #{{ option.record_id }}</a>
+            {% if option.source_url %}<a href="{{ option.source_url }}" rel="noopener noreferrer">Original source #{{ option.record_id }}</a>{% endif %}
+        </article>
+        {% endfor %}
+    </div>
+    {% for exclusion in decision.excluded %}<p>{{ exclusion }}</p>{% endfor %}
+    {% include '_decision_form.html' %}
+    <details>
+        <summary>Priority rules and evidence-confidence rubric</summary>
+        <p>Policy {{ decision.policy_version }}. Confidence rubric {{ decision.confidence_version }}. Assessed {{ decision.assessed_at }}. Known severity sorts Critical, High, Medium, Low, Info. Relevance breaks severity ties, then saved order. Unknown severity stays unknown. Inconsistent dates block first-choice eligibility. Neither confidence nor freshness adds ranking points.</p>
+        <p>High confidence requires a cited, uniquely identified record with name, description, recognized severity, category, mitigation, no truncation, a usable HTTP(S) source URL, and consistent source dates within 90 days. Medium meets completeness and consistency checks but lacks either the URL or recent dated evidence. Low means incomplete or truncated evidence, unknown severity, inconsistent dates, or both absent URL and non-recent/unknown freshness. No rubric check establishes factual entailment.</p>
+        <p>Missing citation, name, description, or inconsistent source IDs prevents an option. Missing severity or inconsistent dates prevents a first-choice recommendation. Other gaps lower confidence and require verification. The 90-day window is an application review policy, not proof that older threats are safe.</p>
+    </details>
+</section>

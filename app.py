@@ -57,9 +57,11 @@ def create_app(config_name=None, test_config=None):
     register_search_routes(app)
     from routes.records import records
     from routes.summaries import summaries
+    from routes.decisions import decisions
     from services.migration import register_migration_command
     app.register_blueprint(records)
     app.register_blueprint(summaries)
+    app.register_blueprint(decisions)
     register_migration_command(app)
 
     from sqlalchemy.exc import SQLAlchemyError

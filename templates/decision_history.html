@@ -1,0 +1,29 @@
+{% extends "base.html" %}
+{% block title %}Decision sessions and feedback{% endblock %}
+{% block content %}
+<section class="page-intro"><p class="eyebrow">Investigation history</p><h1>Decision sessions and feedback</h1>
+    <p>Revisit your saved options, investigation choices, and optional feedback. Sessions preserve the evidence and confidence assessed at presentation time.</p></section>
+<nav class="form-actions explore-actions" aria-label="Decision history navigation">
+    <a class="button button-primary" href="{{ url_for('summaries.history') }}">Saved summaries</a>
+    <a class="button" href="{{ url_for('explore', tab='search') }}">Search threats</a>
+</nav>
+<section class="summary-history" aria-label="Your saved decision sessions">
+    {% for row, saved, selected in records %}
+    <article class="summary-history-card">
+        <p class="eyebrow">Session #{{ row.id }} · {{ row.created_at_utc.strftime('%Y-%m-%d %H:%M:%S') }} UTC</p>
+        <h2>{{ row.user_request }}</h2>
+        <p>Strategy {{ row.strategy_version }} · Confidence rubric {{ row.confidence_version }}</p>
+        {% if saved %}
+        <p>Decision: {{ saved.action }}{% if selected %} — {{ selected.displayed_snapshot.name }} (#{{ selected.source_record_id }}){% endif %}.</p>
+        <p>Usefulness: {{ saved.rating if saved.rating is not none else 'Not rated' }}.
+            Feedback: {{ 'Saved' if saved.feedback_at_utc else 'Optional — not submitted' }}.</p>
+        {% if saved.comment %}<details><summary>Saved comment</summary><p class="record-text">{{ saved.comment }}</p></details>{% endif %}
+        {% else %}<p>No decision recorded. Feedback is optional.</p>{% endif %}
+        <div class="form-actions">
+            <a class="button" href="{{ url_for('decisions.detail', session_id=row.id) }}">Review session and feedback #{{ row.id }}</a>
+            <a class="clear-filter" href="{{ url_for('summaries.detail', summary_id=row.summary_id) }}">Original A5 summary #{{ row.summary_id }}</a>
+        </div>
+    </article>
+    {% else %}<div class="empty-state"><h2>No saved decision sessions</h2><p>Open a valid A5 summary, then choose Review investigation priorities.</p></div>{% endfor %}
+</section>
+{% endblock %}

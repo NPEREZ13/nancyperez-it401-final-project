@@ -1,0 +1,44 @@
+<section aria-labelledby="user-decision-heading">
+    <h3 id="user-decision-heading">Your investigation decision</h3>
+    {% if user_decision %}
+    <div class="decision-confirmation" role="status">
+    <p>Your investigation choice has been saved. Accepting records a choice; it does not automatically remediate systems.</p>
+    <p>Saved action: {{ user_decision.action }}{% if user_decision.selected_option_id %}
+        {% for option in decision.options if option.option_id == user_decision.selected_option_id %} — threat #{{ option.record_id }}{% endfor %}{% endif %}.
+        {{ user_decision.created_at_utc.strftime('%Y-%m-%d %H:%M:%S') }} UTC.</p>
+    </div>
+    {% if user_decision.feedback_at_utc %}
+    <p>Usefulness: {{ user_decision.rating if user_decision.rating is not none else 'Not rated' }}.</p>
+    {% if user_decision.comment %}<p class="record-text">{{ user_decision.comment }}</p>{% endif %}
+    <p>Feedback saved {{ user_decision.feedback_at_utc.strftime('%Y-%m-%d %H:%M:%S') }} UTC.</p>
+    {% else %}<p>Usefulness: Not rated. Feedback is optional and has not been submitted.</p>
+    {% endif %}
+    {% endif %}
+    {% if not user_decision or not user_decision.feedback_at_utc %}
+    <form class="decision-form" method="post" {% if error %}aria-describedby="decision-error"{% endif %} action="{{ url_for('decisions.feedback' if user_decision else 'decisions.decide', session_id=decision_session.id) }}">
+        <input type="hidden" name="csrf_token" value="{{ session.decision_csrf }}">
+        {% if not user_decision %}
+        <fieldset>
+            <legend>Choose one action</legend>
+            {% for option in decision.options %}
+            {% set choice_value = ('accept' if option.recommended else 'select-alternative') ~ ':' ~ option.option_id %}
+            <label><input type="radio" name="choice" value="{{ choice_value }}" {% if form_values.get('choice') == choice_value %}checked{% endif %} required>
+                {{ 'Accept primary recommendation' if option.recommended else 'Select alternative' }}: {{ option.name }} (#{{ option.record_id }})</label><br>
+            {% endfor %}
+            <label><input type="radio" name="choice" value="reject" {% if form_values.get('choice') == 'reject' %}checked{% endif %} required> Reject without selecting another threat</label>
+        </fieldset>
+        {% endif %}
+        <label for="decision-rating">Usefulness (optional)</label>
+        <select id="decision-rating" name="rating">
+            <option value="">Skip rating</option>
+            {% for value, label in [('1', 'Not useful'), ('2', 'Slightly useful'), ('3', 'Moderately useful'), ('4', 'Very useful'), ('5', 'Extremely useful')] %}
+            <option value="{{ value }}" {% if form_values.get('rating') == value %}selected{% endif %}>{{ value }} — {{ label }}</option>
+            {% endfor %}
+        </select>
+        <label for="decision-comment">Comment (optional, 2,000 characters maximum)</label>
+        <textarea id="decision-comment" name="comment" maxlength="2000" rows="3">{{ form_values.get('comment', '') }}</textarea>
+        <button class="button button-primary" type="submit">{{ 'Save optional feedback' if user_decision else 'Save decision' }}</button>
+        <p>Blank feedback stays unrated. You can submit optional feedback later. One decision and one feedback submission are retained per session.</p>
+    </form>
+    {% endif %}
+</section>

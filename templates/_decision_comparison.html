@@ -1,0 +1,32 @@
+<section class="section-block" aria-labelledby="comparison-heading">
+    <h2 id="comparison-heading">Compare supported threats</h2>
+    <p id="comparison-help">Severity drives priority; relevance breaks ties. Confidence and freshness describe evidence separately. Unknown values remain unknown. On a small screen, scroll the table horizontally.</p>
+    {% if decision.options %}
+    <div class="decision-table-region" role="region" aria-labelledby="comparison-heading" aria-describedby="comparison-help" tabindex="0">
+        <table class="decision-table">
+            <caption>Side-by-side evidence for the {{ decision.options | length }} presented investigation option(s)</caption>
+            <thead><tr>
+                <th scope="col">Threat name</th><th scope="col">Severity</th>
+                <th scope="col">Relevance to the request</th><th scope="col">Affected target or category</th>
+                <th scope="col">Source availability and freshness</th><th scope="col">Evidence confidence and reason</th>
+                <th scope="col">Existing mitigation</th><th scope="col">Main tradeoff or missing information</th>
+            </tr></thead>
+            <tbody>{% for option in decision.options %}{% set evidence = evidence_by_id.get(option.record_id, {}) %}
+            <tr>
+                <th scope="row"><a href="#option-{{ option.record_id }}">{{ option.name }} (#{{ option.record_id }})</a>
+                    <span class="comparison-role">{{ 'Primary recommendation' if option.recommended else 'Alternative' }}</span></th>
+                <td>{{ option.severity or 'Unknown' }}</td>
+                <td>{{ option.relevance_label or 'Unknown — not recorded' }}</td>
+                <td>Recorded target: {{ evidence.target or 'Unknown — not recorded' }}<br>Category: {{ evidence.category or 'Unknown — not recorded' }}</td>
+                <td>{% if option.source_url %}<a href="{{ option.source_url }}" rel="noopener noreferrer">Original source #{{ option.record_id }}</a>{% else %}Original source: Unknown — no URL recorded{% endif %}
+                    <p>{{ option.freshness }}: {{ option.freshness_reason }}</p>
+                    <p>Published: {{ evidence.source_published_at or 'Unknown' }}<br>Updated: {{ evidence.source_updated_at or 'Unknown' }}</p></td>
+                <td data-displayed-option="{{ option.option_id }}">{{ option.confidence }}<ul>{% for reason in option.confidence_reasons %}<li>{{ reason }}</li>{% endfor %}</ul></td>
+                <td><p class="record-text">{{ option.mitigation or 'Unknown — no documented mitigation' }}</p>
+                    <a href="#mitigation-{{ option.record_id }}">Inspect stored mitigation #{{ option.record_id }}</a></td>
+                <td>{{ option.tradeoff }}{% if not option.eligible %}<p>Unknown severity or inconsistent dates prevent first-choice eligibility.</p>{% endif %}</td>
+            </tr>{% endfor %}</tbody>
+        </table>
+    </div>
+    {% else %}<p>No supported threats are available for comparison. Review the evidence gaps below.</p>{% endif %}
+</section>

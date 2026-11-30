@@ -20,6 +20,9 @@
                 <a href="{{ url_for('add_threat') }}" {% if request.endpoint == 'add_threat' %}class="active" aria-current="page"{% endif %}>Add Threat</a>
                 <a href="{{ url_for('menu') }}" {% if request.endpoint == 'menu' %}class="active" aria-current="page"{% endif %}>Threat Briefs</a>
                 <a href="{{ url_for('about') }}" {% if request.endpoint == 'about' %}class="active" aria-current="page"{% endif %}>About</a>
+                {% if session.get('owner_sub') or session.get('workspace_owner_sub') or session.get('user') %}
+                <a href="{{ url_for('decisions.history') }}" {% if request.blueprint == 'decisions' %}class="active" aria-current="page"{% endif %}>Decisions</a>
+                {% endif %}
             </div>
             <div class="nav-links account-nav">
                 {% if session.get('user') %}

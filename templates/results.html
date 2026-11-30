@@ -10,6 +10,7 @@
     <div>
         <p class="eyebrow">Generated analysis</p>
         <h2 id="summary-action-heading">Summarize these results</h2>
+        <p>This requests a new AI generation. If the provider is unavailable, no replacement output is fabricated; you can review previously saved summaries and decision sessions.</p>
         {% if pagination.total %}
         <p>
             ThreatLense will rerun this exact query, filters, sort order, and page on
@@ -39,6 +40,7 @@
         </form>
         {% endif %}
         <a class="clear-filter" href="{{ url_for('summaries.history') }}">View saved summaries</a>
+        <a class="clear-filter" href="{{ url_for('decisions.history') }}">View saved decision sessions</a>
     </div>
 </section>
 {% endif %}

@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Decision support unavailable{% endblock %}
+{% block content %}
+<section class="page-intro">
+    <p class="eyebrow">Temporary database problem</p>
+    <h1>Decision support unavailable</h1>
+    {% if operation %}
+    <p role="alert">{{ operation }} save failed. We could not confirm that your submission was saved. Check the saved session status before retrying.</p>
+    {% else %}
+    <p role="alert">The saved decision data could not be loaded. No new AI output was generated.</p>
+    {% endif %}
+    <p>Search and browsing do not depend on decision support and remain available when threat database reads are working. Stored summaries also require database access; this page cannot provide an offline copy.</p>
+</section>
+<nav class="form-actions explore-actions" aria-label="Recovery navigation">
+    <a class="button button-primary" href="{{ retry_url }}">{{ 'Check saved session status' if operation else 'Retry loading saved decisions' }}</a>
+    <a class="button" href="{{ url_for('explore', tab='search') }}">Return to search</a>
+    <a class="button" href="{{ url_for('explore') }}">Browse threats</a>
+    <a class="button" href="{{ url_for('summaries.history') }}">Previously saved summaries</a>
+</nav>
+{% if unsaved_comment %}
+<section class="provider-card"><h2>Submitted comment — save not confirmed</h2>
+    <label for="unsaved-comment">Copy this comment before retrying if needed</label>
+    <textarea id="unsaved-comment" rows="4" readonly>{{ unsaved_comment }}</textarea>
+</section>
+{% endif %}
+{% endblock %}

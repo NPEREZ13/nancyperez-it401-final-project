@@ -1,0 +1,33 @@
+{
+  "environment": "Actual Edge browser / existing Flask UI / isolated SQLite / synthetic records / mocked and validated A5 output",
+  "live_mysql": false,
+  "live_provider": false,
+  "human_evaluation": "Planned; no participants, usefulness ratings, or task timing results collected",
+  "checks": {
+    "primary_and_two_alternatives": true,
+    "severity_over_relevance": true,
+    "tradeoff_visible": true,
+    "confidence_and_unknown_fields": true,
+    "exact_evidence_link": true,
+    "saved_confirmation": true,
+    "reopened_decision_and_comment": true,
+    "saved_summaries_navigation_label": true,
+    "saved_summaries_opens_history": true,
+    "narrow_table_scrolls": true,
+    "narrow_page_has_no_horizontal_overflow": true,
+    "one_option_fallback": true,
+    "alternative_comment_persisted_rating_null": true,
+    "two_frozen_sessions": true
+  },
+  "screenshots": [
+    "a6-recommendation-explanation.png",
+    "a6-alternative-high.png",
+    "a6-alternative-low.png",
+    "a6-confidence-justification.png",
+    "a6-comparison.png",
+    "a6-feedback-controls.png",
+    "a6-feedback-saved-decision.png",
+    "a6-decision-history.png",
+    "a6-fallback-insufficient-options.png"
+  ]
+}

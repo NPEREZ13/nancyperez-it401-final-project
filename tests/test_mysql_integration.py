@@ -209,3 +209,73 @@ def test_live_search_pagination(live_app):
         assert response.status_code == 200
         assert response.data.count(b'<article class="explore-card">') == expected_count
         assert f"Page {expected_page} of 3".encode() in response.data
+
+
+def test_live_a6_foreign_keys_and_concurrent_idempotency(live_app):
+    """Requires A5/A6 migrations already applied; never runs DDL."""
+    from sqlalchemy.exc import IntegrityError
+    from models import DecisionOption, DecisionSession, DecisionTelemetry, StoredIntelligence, UserDecision
+    from services.decision_storage import get_or_create_session, record_display, submit_decision
+    from tests.test_decision_support import artifacts, record
+
+    app, owner, other = live_app
+    owners = [owner, other]
+    try:
+        with app.app_context():
+            output, context, ids = artifacts([record(1), record(2, "Low")])
+            summaries = [StoredIntelligence(
+                owner_sub=subject, user_request="Isolated A6 integration review",
+                generated_output=output, context_snapshot=context, source_record_ids=ids,
+                prompt_version="a5-threat-summary-v1", model_identifier="integration-fixture",
+            ) for subject in owners]
+            db.session.add_all(summaries)
+            db.session.commit()
+            first_id, second_id = [row.id for row in summaries]
+        barrier = Barrier(2)
+
+        def create_session():
+            with app.app_context():
+                barrier.wait(timeout=10)
+                return get_or_create_session(first_id, owner).id
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            session_ids = list(executor.map(lambda _: create_session(), range(2)))
+        assert session_ids[0] == session_ids[1]
+        session_id = session_ids[0]
+        with app.app_context():
+            second = get_or_create_session(second_id, other)
+            foreign_id = db.session.scalar(db.select(DecisionOption.id).where(DecisionOption.session_id == second.id))
+            db.session.add(UserDecision(session_id=session_id, selected_option_id=foreign_id, action="accept"))
+            with pytest.raises(IntegrityError):
+                db.session.commit()
+            db.session.rollback()
+            option_id = db.session.scalar(db.select(DecisionOption.id).where(
+                DecisionOption.session_id == session_id, DecisionOption.role == "primary"))
+        barrier = Barrier(2)
+
+        def respond():
+            with app.app_context():
+                barrier.wait(timeout=10)
+                record_display(session_id, owner, option_id)
+                return submit_decision(session_id, owner, action="accept", option_id=option_id, rating=4).id
+
+        with ThreadPoolExecutor(max_workers=2) as executor:
+            decision_ids = list(executor.map(lambda _: respond(), range(2)))
+        assert decision_ids[0] == decision_ids[1]
+        with app.app_context():
+            kinds = db.session.scalars(db.select(DecisionTelemetry.event_type).where(DecisionTelemetry.session_id == session_id)).all()
+            assert sorted(kinds) == sorted(["recommendation_displayed", "confidence_displayed", "decision_submitted", "feedback_submitted", "rating_submitted"])
+    finally:
+        with app.app_context():
+            # Restrict cleanup to UUID-owned integration artifacts, child first.
+            summary_ids = db.select(StoredIntelligence.id).where(StoredIntelligence.owner_sub.in_(owners))
+            session_ids = db.select(DecisionSession.id).where(DecisionSession.summary_id.in_(summary_ids))
+            try:
+                for model in (DecisionTelemetry, UserDecision, DecisionOption):
+                    db.session.execute(db.delete(model).where(model.session_id.in_(session_ids)))
+                db.session.execute(db.delete(DecisionSession).where(DecisionSession.summary_id.in_(summary_ids)))
+                db.session.execute(db.delete(StoredIntelligence).where(StoredIntelligence.owner_sub.in_(owners)))
+                db.session.commit()
+            except Exception:
+                db.session.rollback()
+                raise
