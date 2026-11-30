@@ -1,0 +1,25 @@
+<section class="source-context" aria-labelledby="source-context-heading">
+    <p class="eyebrow">Original evidence snapshot</p>
+    <h2 id="source-context-heading">Source context</h2>
+    <p>These are the exact post-redaction record fields supplied to the summary model.</p>
+    <div class="source-context-grid">
+        {% for record in context.records %}
+        <article class="source-record" id="source-{{ record.record_id }}">
+            <div class="summary-card-heading">
+                <span class="risk-tag {{ (record.severity or 'unknown') | lower }}">{{ record.severity or 'Unknown' }}</span>
+                {% if decision_session %}<a class="threat-id" href="{{ url_for('decisions.evidence', session_id=decision_session.id, record_id=record.record_id) }}">Threat details #{{ record.record_id }}</a>
+                {% else %}<span>Source #{{ record.record_id }}</span>{% endif %}
+            </div>
+            <h3>{{ record.name or 'Name not available' }}</h3>
+            <p class="record-text">{{ record.description or 'Description not available.' }}</p>
+            <dl>
+                <div><dt>Category</dt><dd>{{ record.category or 'Unknown — not recorded' }}</dd></div>
+                <div><dt>Target</dt><dd>{{ record.target or 'Unknown — not recorded' }}</dd></div>
+                <div id="mitigation-{{ record.record_id }}"><dt>Stored mitigation</dt><dd>{{ record.mitigation or 'Unknown — no documented mitigation' }}</dd></div>
+                <div><dt>Source URL</dt><dd>{% if safe_source_links.get(record.record_id) %}<a href="{{ safe_source_links.get(record.record_id) }}" rel="noopener noreferrer">{{ safe_source_links.get(record.record_id) }}</a>{% else %}Unknown — no usable source URL{% endif %}</dd></div>
+                <div><dt>Source dates</dt><dd>{{ record.source_published_at or 'Unknown' }} / {{ record.source_updated_at or 'Unknown' }}</dd></div>
+            </dl>
+        </article>
+        {% endfor %}
+    </div>
+</section>

@@ -14,6 +14,10 @@ from services.ai_service import (
     AiResponseError, AiTimeoutError,
 )
 from services.records import current_owner, owned_query
+from services.decision_storage import get_or_create_session
+from services.decision_support import safe_source_url
+from sqlalchemy.exc import SQLAlchemyError
+from services.summary_validation import SummaryOutputError, validate_generated_output
 from services.summary_context import SummaryContextError
 from services.summary_generation import (
     EmptySummaryContextError, InvalidGeneratedSummaryError,
@@ -136,7 +140,7 @@ def generate():
         flash("A valid summary was generated but could not be saved. No stored result is available; your search results are unchanged.", "error")
         return redirect(return_url)
 
-    flash("Summary generated and saved.", "success")
+    flash("New summary generated and saved.", "success")
     return redirect(url_for("summaries.detail", summary_id=workflow.stored.id), code=303)
 
 
@@ -157,8 +161,31 @@ def detail(summary_id):
     )
     if stored is None:
         abort(404)
-    context = stored.context_snapshot if isinstance(stored.context_snapshot, dict) else {}
-    retrieval = context.get("retrieval", {})
+    review_error = None
+    try:
+        validate_generated_output(stored.generated_output, stored.context_snapshot)
+        record_ids = [r.get("record_id") for r in stored.context_snapshot.get("records", [])]
+        if (not record_ids or any(type(i) is not int or i <= 0 for i in record_ids)
+                or len(set(record_ids)) != len(record_ids) or record_ids != stored.source_record_ids):
+            raise SummaryOutputError("Invalid source metadata")
+        decision_session = get_or_create_session(stored.id, current_owner())
+    except (SummaryOutputError, AttributeError, TypeError):
+        decision_session = None
+        review_error = "Investigation review is unavailable because the saved A5 output or source metadata failed validation."
+    except SQLAlchemyError as error:
+        db.session.rollback()
+        current_app.logger.error("Decision session persistence failed (%s)", type(error).__name__)
+        decision_session = None
+    return render_summary(stored, decision_session, review_error=review_error)
+
+
+def render_summary(stored, decision_session, review_error=None):
+    context = dict(stored.context_snapshot) if isinstance(stored.context_snapshot, dict) else {}
+    records = context.get("records")
+    context["records"] = [r for r in records if isinstance(r, dict)] if isinstance(records, list) else []
+    retrieval = context.get("retrieval")
+    retrieval = retrieval if isinstance(retrieval, dict) else {}
+    context["retrieval"] = retrieval
     results_url = url_for(
         "explore",
         tab="search",
@@ -176,4 +203,9 @@ def detail(summary_id):
         context=context,
         results_url=results_url,
         output_json=json.dumps(output, ensure_ascii=False, indent=2, sort_keys=True),
+        decision=decision_session is not None,
+        decision_session=decision_session,
+        review_error=review_error,
+        safe_source_links={r.get("record_id"): safe_source_url(r.get("source_url"))
+                           for r in context.get("records", []) if isinstance(r, dict)},
     )

@@ -1,0 +1,77 @@
+{% extends "base.html" %}
+{% block title %}Investigation priorities{% endblock %}
+{% block content %}
+<section class="page-intro">
+    <p class="eyebrow">Decision session #{{ decision_session.id }}</p>
+    <h1>Investigation priorities</h1>
+    <p class="coverage-notice">Previously saved decision assessment — cached presentation. Its A5 output, priorities, confidence, and freshness assessment are not newly generated or refreshed on this visit.</p>
+    <p>Review the evidence and choose which threat to investigate. Accepting records an investigation choice; it does not automatically remediate systems.</p>
+</section>
+<nav class="form-actions explore-actions" aria-label="Investigation review navigation">
+    <a class="button" href="{{ url_for('summaries.detail', summary_id=stored.id) }}">Original A5 summary</a>
+    <a class="button" href="{{ results_url }}">Return to search results</a>
+    <a class="button" href="#revise-request">Revise the request</a>
+    <a class="button" href="{{ url_for('decisions.history') }}">Decision sessions and feedback</a>
+</nav>
+<section class="provider-card context-coverage" aria-labelledby="review-scope-heading">
+    <p class="eyebrow">Original user request</p>
+    <p class="record-text">{{ decision_session.user_request }}</p>
+    <h2 id="review-scope-heading">Scope of this review</h2>
+    <p>{{ context.records | length }} recorded threat(s) considered from A5 summary #{{ stored.id }};
+        {{ decision.options | length }} supported option(s) presented.
+        Total search matches: {{ retrieval.total_matching_records if retrieval.total_matching_records is defined else 'Unknown' }}.
+        Saved results page: {{ retrieval.page if retrieval.page is defined else 'Unknown' }}.
+    </p>
+    <p>Saved query: {{ retrieval.query or 'Unknown — not recorded' }}.
+        Severity filter: {{ retrieval.severity or 'None recorded' }}.
+        Category filter: {{ retrieval.category or 'None recorded' }}.</p>
+    <p>This is a historical evidence snapshot, not a scan of your systems. Recorded targets and categories do not establish organizational exposure.</p>
+</section>
+{% if error %}<p class="alert-error" role="alert" id="decision-error">{{ error }} Your decision was not changed. Review the form and try again.</p>{% endif %}
+<section class="generated-output" aria-labelledby="primary-threat-heading">
+    <p class="eyebrow">Provisional investigation choice</p>
+    <h2 id="primary-threat-heading">Primary threat to investigate</h2>
+    {% for option in decision.options if option.recommended %}
+    <h3><a href="#option-{{ option.record_id }}">{{ option.name }} (#{{ option.record_id }})</a></h3>
+    <p>{{ option.reason }}</p>
+    <p data-displayed-option="{{ option.option_id }}">Documented severity: {{ option.severity }}. Evidence confidence: {{ option.confidence }}.</p>
+    {% if option.confidence == 'Low' %}<p class="coverage-notice" role="note">Low-confidence recommendation: verify the missing or uncertain evidence before acting.</p>
+    <ul>{% for reason in option.confidence_reasons %}<li>{{ reason }}</li>{% endfor %}</ul>{% endif %}
+    <p>{{ option.tradeoff }}</p>
+    <a class="button" href="{{ url_for('decisions.evidence', session_id=decision_session.id, record_id=option.record_id) }}">Inspect threat details and evidence #{{ option.record_id }}</a>
+    {% else %}<p>No primary recommendation is supported. Review the missing evidence below; you may reject or record your own alternative choice.</p>{% endfor %}
+</section>
+{% include '_decision_comparison.html' %}
+{% include '_decision_support.html' %}
+<section class="generated-output" aria-labelledby="a5-context-heading">
+    <p class="eyebrow">Validated A5 analysis</p>
+    <h2 id="a5-context-heading">A5 summary context</h2>
+    <p class="record-text">{{ output.summary }}</p>
+    <p>Generated {{ stored.generated_at_utc.strftime('%Y-%m-%d %H:%M:%S') }} UTC
+        using {{ stored.model_identifier }}, prompt {{ stored.prompt_version }}.
+        Citation validation does not establish factual accuracy.</p>
+    <details>
+        <summary>Read all A5 findings and limitations</summary>
+        <ul>{% for finding in output.key_findings %}<li><p class="record-text">{{ finding.finding }}</p>
+            {% for source_id in finding.supporting_record_ids %}<a href="#source-{{ source_id }}">Supporting threat #{{ source_id }}</a> {% endfor %}
+        </li>{% endfor %}</ul>
+        <h3>A5 limitations</h3>
+        <ul>{% for limitation in output.limitations %}<li>{{ limitation }}</li>{% else %}<li>No additional A5 limitations recorded.</li>{% endfor %}</ul>
+    </details>
+</section>
+{% include '_summary_evidence.html' %}
+<section id="revise-request" class="provider-card section-block" aria-labelledby="revise-heading">
+    <h2 id="revise-heading">Revise the request</h2>
+    <p>Change the search phrase, review the new results, and generate a new A5 summary before reviewing new priorities. This saved session stays unchanged.</p>
+    <form action="{{ url_for('explore') }}" method="get" class="decision-revise-form">
+        <input type="hidden" name="tab" value="search">
+        <label for="revised-query">Threat keyword or phrase</label>
+        <input id="revised-query" name="q" value="{{ retrieval.query or '' }}" required maxlength="1900">
+        <input type="hidden" name="severity" value="{{ retrieval.severity or '' }}">
+        <input type="hidden" name="category" value="{{ retrieval.category or '' }}">
+        <input type="hidden" name="sort" value="{{ retrieval.sort or 'relevance' }}">
+        <button class="button button-primary" type="submit">Search revised request</button>
+    </form>
+</section>
+<script src="{{ url_for('static', filename='decisions.js') }}" defer></script>
+{% endblock %}

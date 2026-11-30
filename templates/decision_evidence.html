@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}Threat #{{ record.record_id }} evidence{% endblock %}
+{% block content %}
+<section class="page-intro"><p class="eyebrow">Historical threat evidence · #{{ record.record_id }}</p>
+    <h1>{{ record.name or 'Unknown threat name' }}</h1>
+    <p>Exact post-redaction evidence supplied to A5 summary #{{ stored.id }}. Later threat edits do not change this snapshot. A recorded target does not establish that your systems are affected.</p></section>
+<nav class="form-actions explore-actions" aria-label="Evidence navigation">
+    <a class="button button-primary" href="{{ url_for('decisions.detail', session_id=decision_session.id) }}#option-{{ record.record_id }}">Return to investigation priorities</a>
+    <a class="button" href="{{ url_for('summaries.detail', summary_id=stored.id) }}#source-{{ record.record_id }}">Original summary evidence</a>
+</nav>
+<article class="source-record">
+    <h2>Threat details</h2>
+    <p class="record-text">{{ record.description or 'Unknown — no description recorded' }}</p>
+    <dl>
+        <div><dt>Severity</dt><dd>{{ record.severity or 'Unknown' }}</dd></div>
+        <div><dt>Target</dt><dd>{{ record.target or 'Unknown — not recorded' }}</dd></div>
+        <div><dt>Category</dt><dd>{{ record.category or 'Unknown — not recorded' }}</dd></div>
+        <div><dt>Source</dt><dd>{% if source_url %}<a href="{{ source_url }}" rel="noopener noreferrer">Original source #{{ record.record_id }}</a>{% else %}Unknown — no usable source URL{% endif %}</dd></div>
+        <div><dt>Published / updated</dt><dd>{{ record.source_published_at or 'Unknown' }} / {{ record.source_updated_at or 'Unknown' }}</dd></div>
+    </dl>
+    <h2 id="mitigation">Existing documented mitigation</h2>
+    <p class="record-text">{{ record.mitigation or 'Unknown — no documented mitigation' }}</p>
+    <p>Stored guidance only; review applicability before acting. No remediation runs from this page.</p>
+    {% if record.truncated_fields %}<p class="coverage-notice">Truncated A5 fields: {{ record.truncated_fields | join(', ') }}.</p>{% endif %}
+</article>
+{% endblock %}

@@ -7,12 +7,14 @@
     <p class="eyebrow">Generated analysis</p>
     <span class="generated-badge">Generated summary &mdash; not an original threat record</span>
     <h1>Threat summary</h1>
+    <p class="coverage-notice">Previously saved A5 summary — cached generation. Opening this page does not generate new AI output or refresh source evidence.</p>
     <p>{{ stored.user_request }}</p>
 </section>
 
 <div class="form-actions explore-actions">
     <a class="button button-primary" href="{{ results_url }}">Back to original results</a>
     <a class="clear-filter" href="{{ url_for('summaries.history') }}">Saved summary history</a>
+    <a class="clear-filter" href="{{ url_for('decisions.history') }}">Decision sessions and feedback</a>
 </div>
 
 <section class="summary-metadata" aria-label="Generation information">
@@ -62,30 +64,19 @@
     </ul>
 </article>
 
-<section class="source-context" aria-labelledby="source-context-heading">
-    <p class="eyebrow">Original evidence snapshot</p>
-    <h2 id="source-context-heading">Source context</h2>
-    <p>These are the exact post-redaction record fields supplied to the summary model.</p>
-    <div class="source-context-grid">
-        {% for record in context.records %}
-        <article class="source-record">
-            <div class="summary-card-heading">
-                <span class="risk-tag {{ (record.severity or 'info') | lower }}">{{ record.severity or 'Not available' }}</span>
-                <a class="threat-id" href="{{ url_for('explore', tab='search', q=record.record_id) }}">Source #{{ record.record_id }}</a>
-            </div>
-            <h3>{{ record.name or 'Name not available' }}</h3>
-            <p class="record-text">{{ record.description or 'Description not available.' }}</p>
-            <dl>
-                <div><dt>Category</dt><dd>{{ record.category or 'Not available' }}</dd></div>
-                <div><dt>Target</dt><dd>{{ record.target or 'Not available' }}</dd></div>
-                <div><dt>Stored mitigation</dt><dd>{{ record.mitigation or 'Not available' }}</dd></div>
-                <div><dt>Source URL</dt><dd>{% if record.source_url %}<a href="{{ record.source_url }}" rel="noopener noreferrer">{{ record.source_url }}</a>{% else %}Not available{% endif %}</dd></div>
-                <div><dt>Source dates</dt><dd>{{ record.source_published_at or 'Not available' }} / {{ record.source_updated_at or 'Not available' }}</dd></div>
-            </dl>
-        </article>
-        {% endfor %}
+{% if decision %}
+<section class="summary-action" aria-labelledby="review-priorities-heading">
+    <div><p class="eyebrow">Decision support</p>
+        <h2 id="review-priorities-heading">Choose your next investigation</h2>
+        <p>Compare the supported threats, review evidence confidence, and record your investigation choice with optional feedback. Accepting a recommendation does not automatically remediate systems.</p>
     </div>
+    <a class="button button-primary" href="{{ url_for('decisions.detail', session_id=decision_session.id) }}">Review investigation priorities</a>
 </section>
+{% else %}
+<p role="alert">{{ review_error or 'Decision support could not be saved. No decision session is available. Your A5 summary is preserved; try again after database setup or recovery.' }}</p>
+{% endif %}
+
+{% include '_summary_evidence.html' %}
 
 <details class="json-view">
     <summary>View validated structured JSON</summary>

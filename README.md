@@ -5,7 +5,7 @@
 - **Application name:** ThreatLense
 - **Student:** Nancy Perez
 - **Course:** IT401
-- **Assignment:** Semester Project - Assignment 5 (A5): Threat Summarization
+- **Assignment:** Semester Project - Assignment 6 (A6): Decision Support Systems, extending A5 Threat Summarization
 
 ## Project Overview
 
@@ -14,6 +14,8 @@ ThreatLense is a Flask cybersecurity intelligence application for recording inci
 Google accounts own their saved threats and devices in Aiven MySQL. Visitors can browse the original demonstration dataset; users can also start a private browser workspace before signing in. Search improves the application by finding relevant saved incidents and response guidance without manually reviewing every record. Filters, relevance ranking, alphabetical ordering, and pagination make results easier to review.
 
 **Current implementation status:** search, ranked retrieval, threat/device CRUD, OpenAI-backed structured threat summarization, validation, and stored-summary history/detail views are implemented. Search telemetry and the A3 web scraper are not implemented in this working tree. The dashboard's counters and live-monitor graphics are demonstration content, not measured live telemetry. Example threats are not live security advisories.
+
+A6 adds a dedicated investigation-priority review page linked from valid saved A5 summaries. It uses only that generation's recorded evidence and validated findings. It does not generate new AI advice or change the A5 artifact.
 
 ## Search and Retrieval Features
 
@@ -90,7 +92,7 @@ A future telemetry implementation could record a trusted owner subject, submitte
 
 ## Database Schema
 
-Flask-SQLAlchemy maps the existing Aiven tables plus the additive A5 `stored_intelligence` table. Application startup does not create, drop, or alter them. [docs/schema.sql](docs/schema.sql) is a reference/bootstrap schema for a **new development database**, using `CREATE TABLE IF NOT EXISTS`; it does not migrate an existing mismatched schema.
+Flask-SQLAlchemy maps the existing Aiven tables, A5 `stored_intelligence`, and the four additive A6 tables documented below. Application startup does not create, drop, or alter them. [docs/schema.sql](docs/schema.sql) is a reference/bootstrap schema for a **new development database**, using `CREATE TABLE IF NOT EXISTS`; it does not migrate an existing mismatched schema.
 
 | Table / model | Purpose | Primary key | Important attributes | Relationships |
 | --- | --- | --- | --- | --- |
@@ -102,7 +104,7 @@ Ownership columns use case-sensitive `ascii_bin`. There is no persisted User tab
 
 ### Proposed telemetry schema - not applied
 
-No new search-history or telemetry table exists, and there is no telemetry migration to run. The following is a **future design**, not a claim about the live database:
+No search-history table exists. A6 decision telemetry is separate and has its own migration below. The following search telemetry schema is a **future design**, not a claim about the live database:
 
 | Proposed table | Purpose | Primary key | Proposed attributes | Relationships |
 | --- | --- | --- | --- | --- |
@@ -273,7 +275,7 @@ nancyperez-it401-final-project/
 |-- requirements.txt
 |-- .env.example                   # Names/placeholders only; actual .env is ignored
 |-- models/
-|   `-- __init__.py                 # db and persisted threat/device/summary models
+|   `-- __init__.py                 # Threat/device/A5 models and four A6 models
 |-- routes/
 |   |-- main.py                    # General pages and Add Threat form
 |   |-- search.py                  # Explore GET requests, page URLs, rendering
@@ -281,7 +283,8 @@ nancyperez-it401-final-project/
 |   |-- profile.py                 # Profile/device forms and workspace transfer
 |   |-- threats.py                 # Google-account threat management
 |   |-- records.py                 # JSON threat/device CRUD API
-|   `-- summaries.py               # POST generation and owner-scoped history/detail
+|   |-- summaries.py               # POST generation and owner-scoped history/detail
+|   `-- decisions.py               # Review/history/evidence, choices, feedback, events
 |-- services/
 |   |-- search_service.py          # Processing, retrieval, filters, ranking, pagination
 |   |-- records.py                 # Trusted ownership and input validation
@@ -293,6 +296,8 @@ nancyperez-it401-final-project/
 |   |-- summary_validation.py       # Types, lengths, fields, and citation validation
 |   |-- summary_generation.py       # Retrieval-to-persistence orchestration
 |   |-- summary_storage.py          # Validated output and audit persistence
+|   |-- decision_support.py         # Pure, versioned prioritization/confidence rules
+|   |-- decision_storage.py         # Frozen sessions/options, decisions and telemetry
 |   |-- migration.py               # Explicit, duplicate-safe legacy JSON import
 |   |-- categories.py              # Category form choices
 |   |-- threat_names.py            # Threat-name form choices
@@ -310,6 +315,12 @@ nancyperez-it401-final-project/
 |   |-- profile.html               # Saved devices and IP checks
 |   |-- summary_history.html       # Owner-scoped saved generations
 |   |-- summary_detail.html        # Output, citations, context, and escaped JSON
+|   |-- decision_detail.html       # Review, comparison, factors and user controls
+|   |-- decision_history.html      # Saved sessions and feedback; Saved summaries link
+|   |-- decision_evidence.html     # Exact historical source detail and mitigation
+|   |-- decision_unavailable.html  # Safe database-error recovery
+|   |-- _decision_*.html           # Comparison, explanations, optional feedback form
+|   |-- _summary_evidence.html     # Shared, escaped source snapshot presentation
 |   |-- _category_field.html       # Shared category selector
 |   |-- _threat_name_field.html    # Shared name selector
 |   |-- _mitigation_field.html     # Shared response selector
@@ -317,17 +328,21 @@ nancyperez-it401-final-project/
 |-- static/
 |   |-- style.css                  # Responsive interface
 |   |-- mitigation.js              # Other fields and threat-save UI protection
-|   `-- summary.js                 # Loading state and duplicate-submit UI guard
+|   |-- summary.js                 # Loading state and duplicate-submit UI guard
+|   `-- decisions.js               # Visibility acknowledgements and submission guard
 |-- data/threats.json               # Original demo data; retained unchanged
 |-- migrations/
-|   `-- 20261122_01_add_stored_intelligence.sql  # Additive A5 table migration
+|   |-- 20261122_01_add_stored_intelligence.sql # Additive A5 table migration
+|   `-- 20261129_01_add_decision_support.sql    # Four additive A6 tables
 |-- certs/ca.pem                    # Supply your Aiven CA certificate locally
 |-- docs/
 |   |-- schema.sql                 # Existing-table reference/bootstrap DDL
 |   |-- a5-grounding-checklist.md  # Manual claim/citation review procedure
 |   |-- evaluate_search.py         # Isolated evaluation and screenshot utility
 |   |-- search-evaluation.json     # Five measured query outcomes; not telemetry
-|   `-- screenshots/               # Current A4 evidence and historical images
+|   |-- evaluate_decisions.py      # Isolated A6 browser checks and actual screenshots
+|   |-- a6-browser-evaluation.json # Scripted browser results; no classmate results
+|   `-- screenshots/               # A4 evidence and labeled A6 browser fixtures
 |-- tests/                          # Routes, search, ranking, pages, CRUD, auth, API tests
 |-- instance/                       # Ignored local runtime/backup artifacts
 `-- README.md
@@ -383,7 +398,9 @@ mysql --host=$env:MYSQL_HOST --port=$env:MYSQL_PORT --user=$env:MYSQL_USER --pas
 
 The client prompts for the password so it is not placed in shell history. The migration uses only `CREATE TABLE IF NOT EXISTS`; it does not modify or discard `user_threats` or `profile_devices`. Review the target database and migration file before applying production DDL.
 
-**New, empty development database:** connect with a MySQL client using verified TLS, select the intended database, and apply [docs/schema.sql](docs/schema.sql). The script creates only missing tables and does not repair mismatched existing definitions. Compare an existing schema before any separately planned migration. The proposed telemetry table is not included or installed.
+**A6 upgrade:** also apply `migrations/20261129_01_add_decision_support.sql` after A5, following [the A6 upgrade instructions](#upgrade-an-existing-a5-mysql-database) below. Flask never applies it automatically.
+
+**New, empty development database:** connect with a MySQL client using verified TLS, select the intended database, and apply [docs/schema.sql](docs/schema.sql). The script creates only missing tables and does not repair mismatched existing definitions. Compare an existing schema before any separately planned migration. A6 decision tables are included; the proposed search-history table is not included. Existing databases also need the A6 upgrade described below.
 
 Optionally preview/import original demo threats for public Browse:
 
@@ -409,7 +426,7 @@ python -m pytest -q
 python docs/evaluate_search.py
 ```
 
-The local suite uses isolated in-memory SQLite; MySQL tests are skipped unless explicitly enabled. At this documentation update, **154 local tests passed and 7 live tests were skipped**. No live OpenAI request or live MySQL integration test was executed for this verification run.
+The local suite uses isolated in-memory SQLite; MySQL tests are skipped unless explicitly enabled. The historical A5 run recorded **154 passed and 7 skipped**. The current A6 regression run recorded **252 passed and 8 skipped**; routine tests use mocked AI and SQLite. Separate live MySQL provisioning/read verification is documented under A6; no live provider call or live MySQL write/concurrency suite is claimed.
 
 To opt into the live suite:
 
@@ -538,20 +555,266 @@ Remaining limitations:
 - The current threat schema lacks separate target, source URL, and source-date columns, so those context values are honestly `null` unless the database model is expanded.
 - A configured OpenAI account is required. Generation adds network latency, cost, rate-limit exposure, and provider availability risk; the implementation deliberately performs no unlimited retries.
 - JSON Schema compliance and valid citation IDs establish structure and provenance membership, not factual agreement. Human source review is still required.
-- Automated tests mock provider responses and use isolated SQLite. A live provider call and live MySQL migration/integration were not verified in the documented run.
+- Automated tests mock provider responses and use isolated SQLite. A separate live MySQL migration/read check is documented below; live provider grounding and MySQL decision-write/concurrency checks remain unverified.
 - Search telemetry/history and the A3 breach scraper are absent from the current working tree. GET search terms may appear in browser or access logs.
 - Browser workspace access depends on cookies; records should be transferred to a Google account before signing out when continued access is required.
 
-## Future Work for A6
+## A6 Decision Support
 
-All items in this section are proposals, not current features.
+**Decision problem:** Which of the threats represented in this saved summary should I investigate first?
 
-1. **Evidence-based prioritization:** produce a review queue from deterministic evidence such as saved severity, source freshness, affected asset/target, source confidence, and corroborating record count. Every priority explanation should cite records and expose missing evidence.
-2. **Compare alternatives before selection:** evaluate deterministic scoring for transparency and repeatability; model-assisted prioritization for richer context but greater grounding/cost risk; and a hybrid approach that computes the score in code while using the model only to explain cited evidence. The hybrid is the leading proposal, but it adds implementation and evaluation complexity.
+**Target users:** cybersecurity students, junior analysts, and small teams reviewing their own saved threat research. The recommendation helps choose an investigation starting point; it does not establish that the user's systems are affected or perform remediation.
+
+**A5 remains the intelligent foundation.** The existing retrieval service supplies the records; A5 generates a structured, validated summary with cited findings, limitations, and an exact source-context snapshot. A6 uses that same saved artifact to explain investigation choices. It does not substitute a new AI feature, request more external threat data, or call the model again to rank or explain options. Existing valid summaries remain reviewable during a provider outage when database access is available.
+
+Open **Summaries**, select a valid saved A5 generation, and choose **Review investigation priorities**. The dedicated `/decisions/<id>` page shows the original request, considered-record scope, one provisional first choice and up to two distinct alternatives, their documented severity, relevance, evidence confidence, freshness, cited A5 findings, exact snapshot links, original HTTP(S) source links when available, and existing documented mitigation. Findings citing several threats retain every supporting ID; they are not rewritten as single-threat claims. An overall cross-record summary is never attributed to a single option.
+
+The comparison table shows threat name, severity, request relevance, recorded target/category, source availability and dates/freshness, confidence with specific reasons, documented mitigation, and tradeoffs. Unknown targets, sources, dates, severity, and mitigation are explicitly labeled; recorded targets do not establish that the user's own systems are affected. A5's overview, findings, limitations and generation metadata remain accessible on the review page and original summary. Exact historical threat-detail pages at `/decisions/<id>/evidence/<record_id>` preserve source context and mitigation without depending on current mutable threat records.
+
+Use **Return to search results** to preserve the saved search state, or **Revise the request** to edit the search phrase through the existing retrieval interface. A revised search requires a new A5 summary for a new review; it does not rewrite the saved session. **Decisions** in the main navigation and **Decision sessions and feedback** from summary/history views open the owner-scoped session list at `/decisions`. It links each stored session, decision, rating/comment, and original A5 summary, including sessions with no decision or skipped feedback.
+
+The interface uses the existing colors, cards, and form conventions. The comparison is a semantic table with a caption, row/column headers, and a labeled keyboard-focusable horizontal scroll region on narrow screens. Controls have accessible labels and keyboard focus indicators. POST validation errors retain escaped form input for correction; CSRF checks and action/session validation remain enforced. Saved decisions receive a confirmation with timestamp and selected threat. Accepting only records an investigation choice and does not automatically remediate systems. No additional migration is needed for this interface.
+
+### Decision workflow diagram
+
+```mermaid
+flowchart TD
+    A[User request] --> B[Retrieve owner-scoped threats]
+    B --> C[Generate and validate A5 summary]
+    C --> D[Apply decision-support rules]
+    D --> E[Explain priority with cited evidence]
+    E --> F[Compare supported alternatives]
+    F --> G[User investigation decision]
+    G --> H[Persist decision, optional feedback and telemetry]
+    I[Previously saved valid A5 summary and source snapshot] --> D
+    F -. Browser visibility acknowledgement .-> J[Persist displayed recommendation and confidence events]
+```
+
+The main path describes a new request. The saved-summary entry bypasses retrieval/generation and uses recorded evidence. A frozen session and its options are persisted before presentation; display acknowledgements are recorded as fields become visible, while decision/feedback events commit with the user's submission. No-option and provider/database failure paths are described under A6 Reliability and Recovery.
+
+### Separation and persistence
+
+- Retrieval remains in `services/search_service.py`; its matching, ranking, filters, pagination, and CRUD behavior are unchanged.
+- A5 remains in the existing `summary_*` services and `ai_service.py`. Its prompt, output validation, stored output, context, model identifier, prompt version, and generation timestamp are unchanged.
+- `services/decision_support.py` is a pure service accepting saved output, context, source IDs, and an optional timezone-aware assessment time. It makes no database, HTTP, or provider calls. `routes/summaries.py` supplies the already owner-scoped artifact; `_decision_support.html` renders the result.
+- The first summary-detail visit creates a frozen decision session for that summary, strategy `a6-investigation-v1`, and rubric `a6-evidence-confidence-v1`. Later visits reuse it rather than recomputing historical confidence or freshness. A separate rubric version is persisted. A5's evidence and metadata do not change. The queue can still be inspected if current threat records have changed or been deleted. No startup DDL is introduced; the additive migration below must be applied explicitly.
+
+| Responsibility | Existing implementation |
+| --- | --- |
+| Retrieve, filter, rank, paginate | `services/search_service.py`; no A6-specific acquisition or search replacement. |
+| A5 context, generation and validation | `summary_context.py`, `summary_prompt.py`, `summary_generation.py`, `summary_validation.py`, `ai_service.py`; the original intelligent workflow. |
+| Save A5 generation | `summary_storage.py` and reused `StoredIntelligence`; retain the original prompt/model/time and evidence. |
+| Compute A6 rules | `decision_support.py`; pure function, independent of Flask routes, database writes and providers. |
+| Save sessions, choices and events | `decision_storage.py` and the four additive A6 models; owner checks, validation, atomic writes and retry handling. |
+| Display and accept input | `routes/decisions.py`, decision templates, and `static/decisions.js`; existing session/CSRF conventions. |
+| Reproduce documentation evidence | `docs/evaluate_decisions.py`; temporary SQLite fixtures and real browser capture, without production/provider access. |
+
+### Transparent priority policy
+
+1. Revalidate the saved A5 output against its exact context with the existing A5 validator. Reject the decision assessment if source IDs are nonpositive/noninteger, duplicated, or inconsistent with the saved generation's source-ID list. Invalid output or citations produce no recommendation.
+2. Only distinct snapshot records with a nonempty name and description and at least one cited, validated A5 finding become options. Exclusions are explained. Candidates come exclusively from this saved evidence set, never from another page or owner.
+3. A first-choice candidate must have recognized documented severity and consistent source dates. Order eligible candidates by **Critical > High > Medium > Low > Info**. Missing/unsupported severity stays **Unknown**, without an inferred numeric value; it cannot become the first recommendation. Unknown-severity and inconsistent-date options appear after eligible candidates for evidence review.
+4. Break severity ties with search relevance, then saved snapshot order. A5 does not store original numeric scores. When the recorded sort is relevance and a query exists, reuse the saved relative relevance positions. For other sort modes with a query, reuse the existing `relevance_score` function on the snapshot (including the numeric threat ID) and explicitly label the score as recomputed. Redaction/truncation can change it relative to the original search. Without a query, relevance is unavailable and saved order breaks ties. Position is not a risk measurement.
+5. Display at most three supported options. If fewer exist, state the count and explain the shortfall. Never fabricate alternatives. If none is eligible, withhold the first-choice recommendation and identify evidence that needs review.
+
+Internally, recognized severity uses ordinal values Critical=5, High=4, Medium=3, Low=2, Info=1, with Unknown having no inferred value. These values establish order, not an attack probability or a weighted risk calculation. The primary is the first eligible option; the next two distinct source IDs in the same ordered evidence set become alternatives. There is no separate alternative search, invented threat, or category-diversity requirement. When none is eligible, up to three supported evidence-review options can remain visible as alternatives with no primary.
+
+Each explanation identifies its threat ID, cited A5 findings and all supporting IDs (including multi-record findings), documented severity, relevance position or reconstructed score, confidence reasons, and main tradeoff. Exact snapshot anchors and owner-scoped threat-evidence pages retain historical context. Original HTTP(S) source links are shown only when available; no citation is presented as independent corroboration or proof of factual correctness.
+
+**Relevance versus priority:** relevance measures literal matching to the request; severity drives investigation priority in this initial policy. A Critical threat with weak matching can precede a Low threat with stronger matching. The lower-severity option explicitly explains that tradeoff. Applicability to the user's systems and organizational exposure remain unverified for every option; users may choose a different threat after inspecting the evidence. Equal-severity options explain the relevance/order tie-break. No exploitation status, affected assets, or exposure is inferred from severity, search matches, mitigation, or generated prose.
+
+### Freshness and evidence confidence
+
+Freshness is assessed separately from ranking. Use recorded source update time when available, otherwise publication time. Naive source timestamps are interpreted as UTC; offset timestamps are normalized to UTC. **Recent** and **Older** use the complete-day boundary detailed below; **Unknown** means no source date. Invalid dates, future dates, or update-before-publication are flagged and prevent first-choice eligibility. Generation time never substitutes for a source date. The 90-day threshold is an application review policy, not proof that older threats are safe. No confidence or freshness points are added to priority.
+
+**Exact implemented boundary:** age is `(assessment_time - source_time).days`, the count of complete elapsed UTC days. Recent means age_days 0 through 90 inclusive; Older starts at 91 complete days. Consequently, 90 days plus part of a day still reports Recent. Invalid/future/contradictory dates are checked before that calculation. This assessment is frozen at session creation rather than silently recalculated on later visits.
+
+| Evidence confidence | Explicit checks |
+| --- | --- |
+| High | Valid citation/ID traceability; nonempty name, description, category and mitigation; recognized severity; no recorded truncation; usable HTTP(S) original source URL without embedded credentials; consistent dates and Recent freshness. |
+| Medium | Completeness, severity, truncation and date-consistency checks pass, but either the usable URL or Recent dated evidence is missing. |
+| Low | Unknown severity, missing required evidence fields, truncation, invalid/inconsistent dates, or both no usable URL and non-Recent/Unknown freshness. |
+
+Missing citation/name/description prevents an option; inconsistent source-ID metadata prevents the entire assessment. Unknown severity or inconsistent/invalid dates prevents a first-choice recommendation. Other gaps lower confidence: a Low-confidence first choice is provisional and explicitly calls for evidence verification. High confidence describes these evidence checks only; it is **not a measured probability of attack or model correctness**, independent corroboration, or verification that a finding logically follows from its citation. A5's schema/citation validation cannot establish factual accuracy.
+
+For otherwise complete, untruncated records with known severity and consistent dates: usable URL + Recent evidence yields High; usable URL + Older/Unknown freshness yields Medium; no usable URL + Recent evidence yields Medium; no usable URL + Older/Unknown freshness yields Low. Missing category/mitigation or recorded truncation also forces Low. Missing name/description/citation excludes the record instead of presenting a Low-confidence supported option. The consistency checks concern source IDs/citations and date ordering, not semantic verification of generated claims or organizational applicability.
+
+The current `UserThreat` schema has no structured source dates or source URL, so ordinary A5 artifacts usually have Unknown freshness and Low confidence. The service does not manufacture these fields or extract speculative values from prose. Documented mitigation is reproduced as available stored guidance, with a request to review applicability; no new response advice is generated. Coverage and A5 limitations remain visible. The queue covers at most A5's five-record bounded snapshot, which may be a subset of one retrieved page, and is not a global or live threat ranking.
+
+### A6 verification
+
+Local verification including A6 reliability handling: **252 passed, 8 live MySQL tests skipped** with `RUN_MYSQL_INTEGRATION=0`. Those automated tests did not apply a live migration or call a provider. A separate live schema repair is documented below. A separate scripted Edge evaluation is documented below; real-account interaction and comprehensive accessibility remain unverified.
+
+`tests/test_decision_support.py` exercises severity/relevance tradeoffs, stable tie-breaking, snapshot score reconstruction, unknown severity, distinct alternatives and shortfalls, multi-record citations, confidence checks, freshness boundaries and inconsistent dates, unsafe links, invalid artifacts, subset coverage, and input preservation without Flask routes or a provider. `tests/test_summary_ui.py` additionally checks snapshot rendering after current records are deleted, no new provider call, escaping, evidence anchors, unchanged A5 metadata/output, and existing owner isolation. Run `python -m pytest -q`; live MySQL tests remain opt-in. These tests do not establish live-provider factual quality or live MySQL migration status.
+
+### A6 decision storage and workflow
+
+| Table / SQLAlchemy model | Stored information and relationships |
+| --- | --- |
+| `decision_sessions` / `DecisionSession` | ID, FK `summary_id` to A5 `stored_intelligence`, user request, strategy version, independent confidence-rubric version, UTC creation/assessment time, frozen A6 assessment envelope. A5's exact source context is referenced through the summary FK, not duplicated. Unique summary/strategy/rubric identifies the session on refresh. |
+| `decision_options` / `DecisionOption` | FK session ID, original threat ID, primary/alternative role, display rank, explanation, ranking-factor JSON, cited evidence references, confidence label/reasons, and the entire displayed A6 option snapshot. Unique session/rank and session/source-ID constraints. Historical threat ID deliberately has no FK to the mutable threat table, so threat CRUD cannot erase evidence. |
+| `user_decisions` / `UserDecision` | One row per session; accept/reject/select-alternative action, nullable selected option, optional usefulness rating and comment, UTC decision and feedback timestamps. Composite FK `(session_id, selected_option_id)` ensures the selected option belongs to this session. CHECK constraints enforce action/selection shape and rating range; application validation also verifies primary-versus-alternative role. |
+| `decision_telemetry` / `DecisionTelemetry` | Session FK, optional session-scoped option FK, event type, server-derived JSON payload, stable deduplication key, and UTC event time. Unique `(session_id, event_key)` prevents repeated display/submission events. |
+
+On the investigation-review page, select **Accept primary recommendation**, **Select alternative**, or **Reject without selecting another threat**. Acceptance must select the stored primary option; choosing an alternative is recorded as a different action. Reject always stores a null selected option, including when no recommendation was possible. A single decision is retained per frozen session. A conflicting second decision is rejected; an identical retry is a no-op. A new policy/rubric version creates a separate session rather than overwriting history. The saved session permalink `/decisions/<id>` continues to render its frozen presentation.
+
+Usefulness is optional and uses `usefulness-1-to-5-v1`: **1 Not useful, 2 Slightly useful, 3 Moderately useful, 4 Very useful, 5 Extremely useful**. Blank is SQL NULL, never zero or an invented rating. An optional plain-text comment allows up to 2,000 characters, independently of rating. Feedback can accompany the decision or be supplied later using the optional feedback form. Leaving both fields blank skips feedback and leaves its timestamp null. One nonempty feedback submission is retained; identical retries do not add events and conflicting changes are rejected. Stored comments are escaped in HTML and excluded from telemetry payloads.
+
+Ownership is resolved through `DecisionSession -> StoredIntelligence.owner_sub`, using the existing trusted Google account/browser workspace session. No client-supplied owner is accepted. The existing workspace import moves access by updating the A5 owner; A6 records are neither copied nor orphaned. Read and write endpoints enforce ownership; another owner gets 404, and unauthenticated decision access gets 401. All A6 POSTs require a session-bound CSRF token. Decisions and feedback use POST/303/GET, plus browser double-click protection and database uniqueness. Session creation handles competing inserts; MySQL session row locks serialize decision, feedback, and display writes.
+
+### Feedback interpretation and future improvement
+
+Decision and feedback timestamps use UTC, separately from the A5 generation time and original source dates. Each stored event has its own UTC timestamp; session creation also preserves the strategy/rubric versions and assessment time. A skipped rating remains NULL and is never treated as zero, dissatisfaction, or consent. The currently implemented scale measures perceived usefulness only, not attack likelihood or factual accuracy.
+
+Feedback can inform later manual review of rejected primaries, selected alternatives, low usefulness, and themes in optional comments. Analysts could compare those observations with cited evidence to design a labeled evaluation set and test a new version of the rules. Optional self-selected feedback is biased and incomplete; an override alone does not prove the original ranking was wrong. **No automatic learning, model retraining, personalization, or automatic ranking/threshold adjustment is implemented.** Current rules do not read feedback as an input.
+
+### A6 telemetry semantics
+
+- `recommendation_displayed`: recorded for the primary option only after the browser acknowledges that its confidence field entered the visible viewport. Payload identifies the exact stored threat and confidence.
+- `confidence_displayed`: one event per presented option when its confidence field becomes visible, including alternatives; the stored confidence label is recorded.
+- `alternative_selected`: records the stored alternative when a select-alternative decision commits.
+- `decision_submitted`: records accept, reject, or select-alternative after successful validation.
+- `feedback_submitted`: records whether nonempty feedback contains a rating and/or comment, without the comment text.
+- `rating_submitted`: recorded only for an explicitly supplied 1–5 rating, with its scale version.
+
+Display events are browser visibility acknowledgements, not proof of human attention, and are not inferred from a GET, generation, or decision submission. They are deduplicated per session/event/option across refreshes and tabs. With JavaScript disabled, unsupported visibility observation, or a failed network request, display telemetry may be absent; this does not block decisions or manufacture display events. Submission events are committed atomically with the corresponding decision/feedback. Telemetry failure rolls back that write and can be retried. A display write failure is independent of a later decision. Events contain no API credentials, raw search-history instrumentation, or comment text. Access remains owner-scoped through the session; no public telemetry endpoint is provided.
+
+### Upgrade an existing A5 MySQL database
+
+1. Review the intended database, take the usual backup, and verify `stored_intelligence` exists with an InnoDB engine and `BIGINT UNSIGNED` primary key matching the A5 migration. A6 requires MySQL 8.0.16+ for enforced CHECK constraints (foreign keys use InnoDB). Confirm the existing table definitions before applying DDL; these scripts do not repair a mismatched schema.
+2. Apply `migrations/20261122_01_add_stored_intelligence.sql` first if A5 is not yet provisioned. Then apply the additive [A6 migration](migrations/20261129_01_add_decision_support.sql) using the existing verified-TLS MySQL connection, with environment variables already loaded:
+
+   ```powershell
+   mysql --host=$env:MYSQL_HOST --port=$env:MYSQL_PORT --user=$env:MYSQL_USER --password --ssl-ca=$env:MYSQL_SSL_CA --ssl-mode=VERIFY_IDENTITY --database=$env:MYSQL_DATABASE --execute="source migrations/20261129_01_add_decision_support.sql"
+   ```
+
+3. The client prompts for the password. The migration creates only four missing tables, in parent-first order, with foreign keys, unique keys and CHECK constraints. It does not alter, truncate, drop, or reset existing data. MySQL DDL commits implicitly: it cannot be treated as one rollbackable migration transaction. If provisioning stops partway, inspect the created schemas and rerun to create missing tables; `IF NOT EXISTS` does not validate or fix existing mismatched tables. Do not drop existing data to recover.
+4. Restart Flask and open a saved summary. The decision session/options are stored on its first visit; this GET has a deliberate idempotent persistence side effect, but does not itself record display telemetry. On a session-save failure, the A5 summary remains available with an explicit persistence error. On decision/feedback database failures, the transaction rolls back, returns a safe 503, and permits retry. Application DML transactions roll back partial rows and telemetry together. Foreign keys restrict deletion of referenced A5/session/option evidence. There is no destructive downgrade or automatic data purge.
+5. Run `python -m pytest -q` for isolated tests. `tests/test_decision_storage.py` enables SQLite foreign keys and checks cross-session selection rejection at both service and database levels, actions, nullable feedback, idempotent telemetry, snapshots, ownership/workspace transfer, CSRF, and rollback/retry. The opt-in A6 test in `tests/test_mysql_integration.py` additionally checks MySQL foreign keys and concurrent session creation/submission after both migrations are provisioned. Set `RUN_MYSQL_INTEGRATION=1` only with a safe configured target; it inserts/deletes only UUID-owned test rows and performs no DDL. The separate live provisioning/read check is documented below; live decision-write, foreign-key enforcement, and concurrency tests remain unrun.
+
+## A6 Reliability and Recovery
+
+Saved A5 summary/detail/history views identify their contents as **cached generations**. Saved decision pages identify a **cached presentation** whose priorities, confidence and freshness assessment are frozen. Neither view contacts the AI provider or presents cached content as a successful new generation. Search explicitly labels **Summarize results** as a new AI request. A provider outage returns a safe error to the existing search results, with links to saved summaries and decisions; no replacement AI output is fabricated.
+
+No recommendation and empty-comparison states keep search, request revision, A5 context, evidence, and reject controls available. One/two-option states disclose the supported count and do not invent missing alternatives. A Low-confidence first choice displays its specific evidence gaps prominently and asks the user to verify them before acting. Missing or malformed source metadata blocks the summary's review action with an explanation rather than silently constructing supporting evidence.
+
+A6 database errors roll back the transaction and return 503. Decision/feedback failures show **save failed / could not confirm**, never a success message, with links to check saved status, return to search, browse, or open saved summaries. The submitted comment is escaped and available to copy; it is not stored in a browser cookie. Check saved status before retrying because a lost commit acknowledgement can leave the outcome uncertain. Identical retries are idempotent. Blank feedback is explicitly **skipped**, leaves SQL NULL values and a null feedback timestamp, and records no feedback/rating events. Invalid inputs return 400 with escaped form values retained for correction.
+
+Display acknowledgement failures return a safe JSON 503, without adding display events or preventing subsequent decisions. Submission telemetry and its corresponding write commit together; neither is recorded if that transaction rolls back. A failed A6 session creation does not hide a readable A5 summary. Search/browse do not query A6 tables or call the AI provider. A complete outage of the shared MySQL database can still prevent threat and summary reads: the application does not claim offline database availability.
+
+### Manual end-to-end checklist — pending execution
+
+Use an isolated development environment and synthetic records owned by a test account/browser workspace. Apply the documented additive migrations to the intended development database only. Use separate summaries/sessions for separate decisions, since each session retains one investigation decision. Any seeded/mock A5 generation must be visibly identified as a fixture; do not describe it as live-provider verification. Do not reset shared data, stop a shared database, expose keys, or inject failures into production.
+
+| Check | Manual action | Expected result |
+| --- | --- | --- |
+| Ordinary retrieval | Browse, search a matching phrase, apply filters, change ordering, paginate, and submit an empty query. | Existing owner scope, relevance/order, page links, validation, and CRUD remain usable. |
+| New generation versus saved output | With a configured development provider, explicitly request a new summary; review its findings against exact records. Then reopen the saved summary and its review page. | A successful POST confirms a new saved generation; subsequent pages label cached output and retain original model/prompt/time/context. Live factual grounding requires human review. |
+| Three supported threats | Open a summary with at least three distinct cited records. Use equal-severity records and a severe weak match versus a lower-severity strong match. | Primary and two alternatives are distinct; severity/relevance tradeoffs and deterministic tie-breaks match the documented policy. |
+| Shortfall and missing evidence | Use isolated test fixtures with one/two supported threats, then fixtures whose records lack cited support/name/description. | One/two options disclose the shortfall; unsupported records are explained/excluded; empty comparison and no-recommendation states show no invented options and keep reject/search paths. |
+| Confidence/unknown values | Inspect fixtures with absent URL/date/severity/mitigation, truncation, and inconsistent dates. | Unknown remains explicit. Low confidence gives specific reasons. Unknown severity/inconsistent dates cannot become a first choice. No exposure or exploitation is inferred. |
+| Evidence traceability | Follow comparison, threat-detail, source-ID, original-source, mitigation, and A5 links. Edit a current synthetic threat, then revisit its saved session. | Exact historical evidence, cited findings, explanations and documented mitigation remain linked and unchanged. No new mitigation advice is invented. |
+| Accept/reject/alternative | In three separate sessions, accept the primary, reject without selection, and select an alternative. Refresh and use the session-history link. | Correct distinct action and threat (or null for reject) persist; confirmation appears after commit. Acceptance does not run remediation. |
+| Optional feedback | Skip both fields; later submit comment-only feedback in one session and a 1–5 rating in another. | Skipped feedback stays unrated without feedback events; comment-only stays unrated; supplied ratings/comments persist and are visible in history. |
+| Invalid input and access | Using only test sessions, submit rating 0/6, an invalid option ID, a different session's option, wrong-role acceptance, missing CSRF, and another owner's session URL. | Input is rejected with no partial decision/telemetry writes; ownership is enforced; valid form errors retain escaped text for correction. |
+| Duplicate submissions | Double-click/refresh/replay identical decision, feedback and display submissions; also try a conflicting second decision. | No duplicate rows or events; identical writes are no-ops; conflicting changes are rejected. |
+| Provider outage | In isolated development, replace the provider transport with a failing mock and attempt a new generation. Reopen stored valid summaries, sessions, evidence and feedback. | No new output is fabricated or stored. Search/browse and previously saved evidence work with database access, without provider calls. Cached labels remain explicit. |
+| Database write/read failure | In isolated development or the automated HTTP tests, inject a transaction failure for decision, feedback and display writes; separately fail only A6 reads/session creation. | No false save confirmation or submission events. Recovery links remain. Previously stored decisions are unchanged; retries work after recovery. A readable A5 summary/search is not hidden by A6-only failure. |
+| Telemetry and browser accessibility | Scroll each presented confidence field into view, choose an alternative, and submit optional rating; inspect test-session events. Test keyboard navigation, labels, narrow-screen table scrolling, hidden tabs, JavaScript disabled, and network failure. | Display events reflect visibility acknowledgements and stored confidence, selection points to the actual alternative, rating events require an explicit rating, refresh deduplicates. Missing display acknowledgement does not block decisions. |
+
+### Automated evidence and verification limits
+
+`tests/test_a6_reliability.py` blocks external AI calls and asserts SQLite isolation. It adds HTTP-level provider-outage, cached review, write-failure/rollback/retry, display-failure, empty/short comparison, missing-context, Low-confidence and skipped-feedback checks. Existing rule/storage/UI tests cover ties, distinct cited alternatives, the confidence rubric, snapshot links, unknown comparison values, all actions, cross-session foreign keys, duplicate submissions, ownership and CSRF. A5 provider/prompt/validation/storage and search/pagination regressions run alongside them.
+
+An additional end-to-end regression blocks every `requests` HTTP transport call and the summary generator while opening A5 evidence, creating/reviewing a decision session, acknowledging display, selecting an alternative, saving rating/comment, and revisiting history. This verifies that the decision workflow reuses stored A5 evidence without extra external threat-data or AI calls.
+
+The focused A5/A6/search suite completed with **164 passed**; the full regression suite completed with **252 passed, 8 skipped**. Live provider output/grounding, real-account browser use, comprehensive accessibility, and live MySQL decision-write/foreign-key-enforcement/concurrency behavior remain unverified. Separate live migration and read verification is documented below. The separate real Edge fixture run below covers specific browser smoke-checks; full manual evaluation remains planned. Routine tests use mocked providers and disposable SQLite; the live MySQL suite is explicitly disabled for this verification.
+
+### Live schema repair and route verification
+
+The configured MySQL server was reachable over encrypted TLS with CA and hostname verification enabled. `/summaries` failed because the A5 `stored_intelligence` table was absent (MySQL error **1146**); all four A6 tables were absent as well. The global database handler deliberately returned a generic 503, so that browser message alone did not establish server downtime.
+
+Applied the existing additive scripts `20261122_01_add_stored_intelligence.sql` and `20261129_01_add_decision_support.sql` in order. Verified all five tables' columns, foreign keys, and unique/CHECK constraint definitions through `information_schema`; the existing threat/device row counts were unchanged. The A5 model query succeeded afterward. Flask test-client requests to `/summaries` and `/decisions` returned **200** against live MySQL, and an HTTP request to the already running `http://127.0.0.1:5000/summaries` returned **200** with the expected heading. Route checks used an isolated browser-workspace identity and did not generate AI output or create decision/feedback rows.
+
+This verifies live provisioning and reads only. It does not verify real-account browser interaction, provider output, decision-write/constraint-enforcement behavior, visibility telemetry, or concurrent MySQL writes. No table was dropped, existing record reset, credential printed, or application error response made more revealing. No application-code change was required for this repair.
+
+## A6 Evaluation
+
+The evaluation separates implementation correctness from usefulness to people. A passing automated check demonstrates the asserted behavior for its fixture; it does not establish factual accuracy, optimal investigation order, security outcomes, or user satisfaction.
+
+### Actual automated checks and observations
+
+| Evidence | Actual result | Practical limit |
+| --- | --- | --- |
+| Full regression suite | **252 passed, 8 live MySQL tests skipped** with `RUN_MYSQL_INTEGRATION=0`. Includes A5 generation/validation/storage, search/pagination, A6 rules, confidence, selection integrity, optional feedback, duplicates, rollback and outage behavior. | Routine tests use mocked AI and isolated SQLite; skipped tests do not establish live MySQL write/concurrency behavior. |
+| Focused A5/A6/search suite | **164 passed** in the documented focused run. | Functional assertions, not a participant evaluation. |
+| Scripted real-browser evaluation | **14 checks passed** in Microsoft Edge using the actual Flask templates, isolated SQLite and clearly labeled synthetic records/mocked A5 output. See [recorded results](docs/a6-browser-evaluation.json) and [reproduction utility](docs/evaluate_decisions.py). | Not live provider output, user-account data, production telemetry, or MySQL write verification. |
+| Live schema repair/read verification | A5/A6 migrations applied; definitions checked; existing threat/device counts unchanged; `/summaries` returned HTTP 200 from the running local server. | Does not establish complete live-account end-to-end use, decision writes or concurrent behavior. |
+| Classmate evaluation | **Planned; not performed.** No participants, human usefulness ratings, completion times, or successful task outcomes have been recorded. | No claim that classmates found the recommendations useful, clear, or trustworthy. |
+
+The browser run actually observed a Critical option placed before two more relevant but lower-severity options; both alternatives retained their source IDs and a plain-language tradeoff. It opened the exact evidence page, displayed Low confidence with missing-URL/date reasons, and showed Unknown targets/dates in comparison. It submitted a scripted alternative and a test comment, left usefulness unrated, reopened the decision, and confirmed the stored alternative/comment with SQL NULL rating. The decision-history button read **Saved summaries** and opened the expected summary history. A one-option fixture disclosed insufficient alternatives. At 390px viewport width, the comparison region scrolled horizontally and the page did not overflow horizontally. These are observed fixture behaviors, not human judgment or comprehensive accessibility results.
+
+### Evaluation of the decision-support design
+
+| Dimension | What the implementation supports | What still needs evaluation |
+| --- | --- | --- |
+| Usefulness | A single provisional starting point, documented next steps, and original evidence reduce the need to inspect every card before choosing. | Whether this improves a classmate's investigation choice or effort is unknown; no measured benefit is claimed. Severity-first may over-prioritize a weakly applicable threat. |
+| Explanation clarity | The fixture displays severity, relevance position, cited findings and explicit tradeoffs instead of an unexplained score. | Whether users can accurately explain the ordering without prompting; repeated text and a wide comparison table may increase reading effort. |
+| Alternatives | Two distinct supported alternatives appear when available; shortfall is visible when fewer exist. | Whether users see the alternatives as meaningfully different. Current rules do not optimize diversity or coverage across categories. |
+| Uncertainty | Low confidence and missing source evidence are conspicuous; confidence is separate from severity and is not a measured probability. | Whether users understand that valid citations and High confidence do not prove factual correctness, and avoid assuming their own systems are affected. |
+| User control | Accept, reject, select-alternative, optional feedback, search revision and session history are available. Scripted override persisted in SQLite. | Whether the controls are discoverable and whether users understand that accepting performs no remediation. One retained decision/feedback submission per session limits later edits. |
+
+### Small classmate evaluation procedure — planned
+
+Use a non-sensitive saved summary with three supported threats, including a severity/relevance tradeoff, plus a one-option case. Use a fresh session per classmate/task where a different decision is required. Explain whether A5 content is real-provider output or a mocked fixture, and that this is a decision aid, not live incident response. Do not present the scripted browser comment as a participant response.
+
+1. Ask the classmate to start from a valid saved summary and locate **Review investigation priorities**. Record whether they identify the primary threat and its supporting record without hints.
+2. Ask them to compare both alternatives using severity, request relevance, target/category, source freshness, confidence reasons and existing mitigation. Ask which values are unknown and what evidence would be needed to resolve them.
+3. Ask them to explain one tradeoff in their own words: for example, why a severe threat can precede a stronger search match. Compare their explanation with the implemented rule and cited record IDs; record misunderstandings rather than treating any answer as success.
+4. Ask them to override the primary by choosing an alternative, then reopen the saved session. Ask what was saved and whether any system was remediated. In a separate session, ask them to reject without another selection.
+5. Show the one-option case. Ask why two alternatives are absent and whether the interface implies stronger evidence than exists.
+6. Offer the optional 1–5 usefulness rating and comment. Let them skip; retain skipped values as missing. Record actual observations and suggested changes, with participant labels rather than personal identifiers. If task timing is collected later, define the start/end consistently before measuring.
+
+For each attempt, record the scenario/session ID, observed completion or difficulty, hints needed, the participant's tradeoff explanation, identified unknowns, selected action, and optional feedback. Summarize actual counts and correction themes only after testing; distinguish assisted from unassisted completion. No results for this planned procedure are currently available.
+
+## A6 Screenshots
+
+**Actual browser screenshots, synthetic fixture data.** These images were captured from the existing Flask interface in Microsoft Edge, using a temporary SQLite database and structured, validated **mocked A5 output**. They are not AI-generated pictures, live provider results, real incidents, or classmate feedback. The scripted saved comment is labeled as a fixture; no usefulness rating was supplied. Capture-only CSS hides the sticky navigation and its transitions for element crops so it does not obscure evidence; production styling is unchanged.
+
+| Required view | Actual screenshot | What it demonstrates |
+| --- | --- | --- |
+| Recommendation and explanation | [a6-recommendation-explanation.png](docs/screenshots/a6-recommendation-explanation.png) | Primary Critical threat, influential factors, exact supporting ID, cited finding and stored mitigation. |
+| First alternative | [a6-alternative-high.png](docs/screenshots/a6-alternative-high.png) | Distinct High-severity option with evidence and a severity/relevance tradeoff. |
+| Second alternative | [a6-alternative-low.png](docs/screenshots/a6-alternative-low.png) | Strongest search match follows higher documented severity; no alternative is fabricated. |
+| Confidence and justification | [a6-confidence-justification.png](docs/screenshots/a6-confidence-justification.png) | Low confidence because URL/date evidence is absent, with a verification warning. |
+| Comparison | [a6-comparison.png](docs/screenshots/a6-comparison.png) | Three supported options, eight criteria, explicit Unknown fields and separate confidence. |
+| Decision/feedback controls | [a6-feedback-controls.png](docs/screenshots/a6-feedback-controls.png) | Accept/reject/alternative controls, optional rating, optional comment. |
+| Feedback and saved decision | [a6-feedback-saved-decision.png](docs/screenshots/a6-feedback-saved-decision.png) | Scripted alternative/comment persisted; UTC timestamps and Not rated rather than an invented score. |
+| Saved-session navigation | [a6-decision-history.png](docs/screenshots/a6-decision-history.png) | Reopened session and the corrected **Saved summaries** button. |
+| Representative fallback | [a6-fallback-insufficient-options.png](docs/screenshots/a6-fallback-insufficient-options.png) | One supported option, explicit shortfall, no fabricated alternatives, usable user controls. |
+
+![Decision history with the Saved summaries button; synthetic fixture](docs/screenshots/a6-decision-history.png)
+
+Reproduce the isolated browser check and all nine images from the repository root:
+
+```powershell
+.\.venv\Scripts\python.exe docs/evaluate_decisions.py
+```
+
+The utility requires optional Playwright and installed Microsoft Edge. If Playwright is missing, install it in the documentation environment with `.\.venv\Scripts\python.exe -m pip install playwright`. It uses the installed Edge channel; the application does not require Playwright. It blocks external application HTTP calls, uses an in-memory SQLite URI explicitly, does not modify MySQL or sign into a real account, and writes only the screenshot files and `docs/a6-browser-evaluation.json`. The JSON reports only asserted browser checks, with human evaluation marked planned.
+
+To capture your own live-development screenshots instead, sign into the correct account/workspace at `http://127.0.0.1:5000`, open a valid saved summary, and choose **Review investigation priorities**. In Edge, use **Ctrl+Shift+S**, select the requested area and save it under the exact filename in the table. Capture the primary card; each alternative card; the primary confidence callout; the comparison table; and **Your investigation decision** before submitting. In a separate test session, optionally submit a real decision/comment, reopen it, and capture the saved confirmation. Open **Decisions** and include the **Saved summaries** button in the history capture. For the fallback image, use a separate summary with only one supported threat and include the shortfall message. Avoid personal account details, keys, environment files and console output. Do not modify real evidence just to manufacture a fallback, and do not replace fixture screenshots with live captures without updating their provenance labels.
+
+## Future Work After Deployment
+
+The following broader extensions remain proposals; the initial A6 severity/relevance policy and confidence rubric above are implemented.
+
+1. **Additional evidence factors:** evaluate structured asset applicability and corroboration when those fields become available, preserving the current separation of severity, confidence, freshness, and relevance.
+2. **Evaluate ranking changes after deployment:** compare the current severity-first policy with alternative relevance/applicability policies using the same versioned evidence snapshots and reviewed feedback. Check ordering quality, explanation clarity and missing-data behavior before changing production rules. Model-assisted explanations remain an optional research idea, not an implemented or automatically preferred replacement.
 3. **Evaluate retrieval improvements:** compare acronym/synonym expansion, MySQL full-text search, and embeddings against the existing labeled literal-search baseline. Measure precision, recall, ranking quality, latency, and cost rather than assuming semantic retrieval is better.
-4. **Collect explicit user feedback:** add optional helpful/not-helpful ratings, cited-finding corrections, and missing-evidence flags. Define retention and privacy rules before recording feedback; do not infer approval from passive usage.
+4. **Extend explicit feedback:** add cited-finding corrections and missing-evidence flags alongside the implemented optional usefulness ratings/comments; add retention/deletion controls. Do not infer approval from passive usage.
 5. **Use feedback carefully:** review correction themes and grounding failures, create an anonymized evaluation set where permitted, and require measurable improvement before changing prioritization or prompt versions.
-6. **Preserve alternatives and human control:** show the deterministic factors, allow users to inspect and override priorities, and retain the original evidence and competing scores so a generated explanation never becomes the only decision basis.
+6. **Expand comparison controls:** consider analyst-adjustable scenarios alongside the implemented factors, alternatives, human selections, and frozen decision history.
 
 ## A5 Requirement Checklist
 
@@ -564,11 +827,40 @@ All items in this section are proposals, not current features.
 | Configurable hosted model integration | Implemented | Backend OpenAI Responses API with strict Structured Outputs, server-side key, configured model, timeout, and no unlimited retry. |
 | Structured validation and citation checks | Implemented | Exact fields/types, content/list limits, malformed-output rejection, and supplied-context ID membership. |
 | Persistence and traceability | Implemented | `StoredIntelligence` saves request, validated JSON, prompt/model metadata, UTC time, source IDs, and exact context snapshot. |
-| Additive migration | Implemented; live application unverified | Migration script is present and non-destructive; it was not applied to a live MySQL instance during this verification. |
+| Additive migration | Applied; schema/read checks verified | Existing additive A5/A6 scripts were applied to the configured MySQL database; required columns and constraints were checked without resetting existing data. |
 | Search-page generation interface | Implemented | POST action preserves query, filters, sort, page, and results; duplicate submission guard and loading state are present. |
 | Generated output, JSON, history, and detail views | Implemented | Escaped display includes findings/source links, limitations, coverage, model/time, readable JSON, and owner-scoped stored history/detail. |
 | Failure handling and rollback | Implemented | Empty retrieval skips provider; configuration, rate, timeout, provider, validation, and database failures have safe messages; failed writes roll back. |
 | Automated A5 and regression tests | Implemented | Documented run: 154 passed and 7 skipped using mocked provider responses and isolated SQLite. |
 | Manual factual-grounding review | Checklist implemented; live review remains | Use `docs/a5-grounding-checklist.md`; no live-provider output was claimed or reviewed in the documented run. |
 | Required A5 screenshots | Remaining documentation gap | Exact capture steps and suggested filenames are listed above; no unverified or broken screenshot links were added. |
-| Live OpenAI and MySQL verification | Remaining environment gap | Requires valid external credentials/services and a safe target database; neither is claimed as completed. |
+| Live OpenAI and MySQL verification | Partial | Live TLS connection, migration definitions, and summary/decision history reads verified. Provider output, browser interaction, decision writes and concurrency remain unverified live. |
+
+## A6 Requirement Checklist
+
+| A6 requirement | Status | Evidence, limitation or remaining work |
+| --- | --- | --- |
+| Decision problem and target users | Documented | Investigation order for students, junior analysts and small teams; no claim that their systems are affected. |
+| Preserve Flask, SQLAlchemy/MySQL, search and CRUD | Implemented; regression checked | Existing services remain; 252 automated tests passed. No separate production database or replacement search introduced. |
+| Preserve A5 as the intelligent foundation | Implemented | Uses validated A5 findings and the exact stored generation context/metadata; no additional ranking/explanation model call. Live-provider grounding review remains. |
+| Reuse retrieved evidence without extra threat API calls | Implemented; automated check | Entire decision workflow tested with external HTTP and summary generation blocked; options stay inside the A5 snapshot. |
+| Separate decision logic, retrieval, provider and storage | Implemented | Pure `decision_support.py`; retrieval/A5 services retained; persistence in `decision_storage.py`. |
+| Decision workflow diagram | Documented | New-request path plus saved-summary reuse and separate display acknowledgements. |
+| One primary and two supported alternatives | Implemented; fixture/browser checked | Three distinct IDs when supported. Fewer records disclose a shortfall; unknown severity/date inconsistency can prevent a primary. |
+| Transparent ranking and tie-breaks | Implemented; tested | Eligibility, severity, relevance, saved order; factors and tradeoffs visible. This is an ordinal policy, not a measured risk score. |
+| Evidence-linked explanations and source snapshots | Implemented; tested | Citation sets, exact historical evidence pages, source links when available, frozen options and A5 FK. Citation membership does not establish factual truth. |
+| Distinguish relevance, priority and confidence | Implemented; documented | Search matching differs from severity-led investigation order and rule-based evidence assessment. |
+| Exact confidence rubric and freshness threshold | Implemented; documented/tested | High/Medium/Low checks and complete-day 0–90/91+ boundary described; missing evidence lowers confidence or prevents a recommendation. |
+| Compare cybersecurity criteria and unknown values | Implemented; browser checked | Eight-column comparison includes targets/categories, source freshness, mitigation and confidence reasons. Real applicability/source fields are often unavailable. |
+| Accept, reject and select alternative | Implemented; automated/browser checks | Role/session validation, reject with null selection, saved confirmation; scripted browser alternative persisted in SQLite. Live MySQL decision-write check remains. |
+| Optional usefulness rating and comments | Implemented; tested | 1–5 scale, NULL when skipped, independent optional comment, UTC timestamps. No human ratings collected; no automatic learning/retraining. |
+| Store displayed session/options/explanations/confidence | Implemented; schema applied | Four A6 tables reference A5 rather than duplicate its source context. Historical presentation stays frozen. |
+| Foreign keys, owner access and CSRF | Implemented; automated checks | Composite session/option FK, trusted session ownership and CSRF. Definitions verified live; live enforcement/concurrency test remains unrun. |
+| Telemetry and duplicate handling | Implemented; tested | Visibility acknowledgements and decision/alternative/feedback/rating events; unique keys and transactional writes. Browser signals are not proof of human attention. |
+| Failure handling and fallback paths | Implemented; tested | Empty/short options, missing evidence, Low confidence, provider outage and failed writes; no fabricated output or false save confirmation. |
+| Responsive interface and Saved summaries navigation | Implemented; browser smoke-checked | Correct button label opens history; 390px table scrolling/page width checked. Comprehensive keyboard/screen-reader and real-account review remain. |
+| Automated and actual browser evaluation | Completed for documented fixtures | 252 passed/8 skipped; 14 scripted browser checks. Results and provenance retained in JSON; no security-outcome claim. |
+| Classmate usefulness/explanation/control evaluation | Planned | Procedure provided. Participants, human ratings, timings, task outcomes and recommendations must be recorded after actual testing. |
+| Required A6 screenshots | Captured | Nine real Edge UI images, including explanation, two alternatives, confidence, comparison, feedback, saved choice, history label and one-option fallback. Synthetic fixture/mock-provider provenance is explicit. |
+| Live deployment verification | Partial | TLS, additive migration/schema and history reads verified. Real-provider factual grounding, real-account browser flow, MySQL decision writes and concurrent writes remain. |
+| Future improvement plan | Documented; not implemented | Richer applicability/source context, reviewed feedback and controlled ranking comparisons after deployment; no automatic adaptation claimed. |

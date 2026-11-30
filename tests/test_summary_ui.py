@@ -1,4 +1,5 @@
 from unittest.mock import patch
+import re
 
 from sqlalchemy.exc import SQLAlchemyError
 
@@ -282,3 +283,63 @@ def test_generation_requires_valid_csrf(app, client):
     response = client.post("/summaries/generate", data=_payload("wrong", "wrong"))
 
     assert response.status_code == 400
+
+
+def test_decision_support_uses_saved_snapshot_without_provider_or_mutation(app, client):
+    _seed(app)
+    _use_successful_generator(app)
+    _, csrf, submission = _tokens(client)
+    created = client.post("/summaries/generate", data=_payload(csrf, submission))
+    summary_url = created.headers["Location"]
+    with app.app_context():
+        before = db.session.scalar(db.select(StoredIntelligence)).to_dict()
+        db.session.execute(db.delete(UserThreat))
+        db.session.commit()
+    with patch.object(app.extensions["summary_generator"], "generate_summary", side_effect=AssertionError("No new AI call")):
+        response = client.get(summary_url)
+        assert b"Review investigation priorities" in response.data
+        response = client.get(re.search(rb'href="(/decisions/\d+)"', response.data).group(1).decode())
+    assert response.status_code == 200
+    assert b"Which threat should I investigate first?" in response.data
+    assert b"Investigate first" in response.data
+    assert b"Alternative" in response.data
+    assert b"Only 2 supported threat" in response.data
+    assert b"Evidence confidence" in response.data
+    assert b"generation time is not source freshness" in response.data
+    assert b"&lt;script&gt;alert" in response.data
+    assert b"<script>alert('source')</script>" not in response.data
+    assert b'href="#source-' in response.data
+    with app.app_context():
+        after = db.session.scalar(db.select(StoredIntelligence)).to_dict()
+    assert before == after
+
+
+def test_decision_panel_renders_three_supported_options_and_original_source_links(app, client):
+    from tests.test_decision_support import artifacts, record
+
+    # Synthetic saved artifact: normal threat rows do not have structured URLs.
+    output, context, ids = artifacts([record(1, "Low"), record(2, "Critical"), record(3)])
+    with app.app_context():
+        stored = StoredIntelligence(
+            owner_sub="Owner-A", user_request="Synthetic phishing review",
+            generated_output=output, context_snapshot=context, source_record_ids=ids,
+            prompt_version="a5-threat-summary-v1", model_identifier="fixture-model",
+        )
+        db.session.add(stored)
+        db.session.commit()
+        summary_id = stored.id
+    with patch("requests.post", side_effect=AssertionError("No provider call")):
+        response = client.get(f"/summaries/{summary_id}")
+        response = client.get(re.search(rb'href="(/decisions/\d+)"', response.data).group(1).decode())
+    assert response.status_code == 200
+    panel = response.data.split(b'<section class="decision-support"', 1)[1].split(b'<section class="source-context"', 1)[0]
+    assert panel.count(b"Investigate first") == 1
+    assert panel.count(b">Alternative<") == 2
+    assert panel.index(b'id="option-2"') < panel.index(b'id="option-3"') < panel.index(b'id="option-1"')
+    for record_id in ids:
+        assert f'href="#source-{record_id}"'.encode() in panel
+        assert f'href="https://example.org/threat/{record_id}"'.encode() in panel
+        assert f"Recorded finding for threat {record_id}.".encode() in panel
+        assert f'id="source-{record_id}"'.encode() in response.data
+    assert b"Require documented MFA." in panel
+    assert b"better matches the request" in panel
