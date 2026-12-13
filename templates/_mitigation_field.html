@@ -1,9 +1,10 @@
-{% macro mitigation_field(value, choice=none) %}
-{% set selected = choice if choice is not none else (value if value in mitigation_options else ('other' if value else '')) %}
+{% macro mitigation_field(value, choice=none, allow_undocumented=false) %}
+{% set selected = choice if choice is not none else (value if value in mitigation_options else ('other' if value else ('undocumented' if allow_undocumented else ''))) %}
 <div class="filter-field" data-mitigation-field>
     <label for="mitigation-choice">Mitigation / response</label>
     <select id="mitigation-choice" name="mitigation_choice" required data-mitigation-choice aria-describedby="mitigation-help">
         <option value="">Choose an action</option>
+        {% if allow_undocumented %}<option value="undocumented" {% if selected == 'undocumented' %}selected{% endif %}>No documented mitigation</option>{% endif %}
         {% for option in mitigation_options %}
         <option value="{{ option }}" {% if selected == option %}selected{% endif %}>{{ option }}</option>
         {% endfor %}

@@ -50,7 +50,7 @@ def test_pagination_preserves_query_filters_sort_and_has_no_overlaps(client, rec
     next_url = page_link(first, "next")
     assert parse_qs(urlsplit(next_url).query) == {
         "tab": ["search"], "q": [original], "severity": ["High"],
-        "category": ["Credential Theft"], "sort": ["alphabetical"], "page": ["2"],
+        "category": ["Credential Theft"], "sort": ["alphabetical"], "page": ["2"], "activity": ["pagination"],
     }
     second = client.get(next_url)
     assert titles(second) == [f"Incident {index:02}" for index in range(10, 20)]

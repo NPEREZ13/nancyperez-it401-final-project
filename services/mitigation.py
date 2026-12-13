@@ -12,11 +12,13 @@ MITIGATION_OPTIONS = (
 )
 
 
-def selected_mitigation(form):
+def selected_mitigation(form, *, allow_undocumented=False):
     choice = form.get("mitigation_choice")
     # Preserve compatibility with existing form submissions and integrations.
     if choice is None or choice == "other":
         return form.get("mitigation", "")
+    if choice == "undocumented" and allow_undocumented:
+        return ""
     if choice not in MITIGATION_OPTIONS:
         raise ValueError("Choose a mitigation option or select Other.")
     return choice

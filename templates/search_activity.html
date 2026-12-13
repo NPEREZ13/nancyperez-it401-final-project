@@ -1,0 +1,33 @@
+{% extends 'base.html' %}
+{% block title %}Search activity{% endblock %}
+{% block content %}
+<section class="page-intro">
+    <h1>Search activity</h1>
+    <p>Up to 50 events from the last {{ retention_days }} days in your active account or browser workspace. Search terms are excluded.</p>
+    <a class="button" href="{{ url_for('explore', tab='search') }}">Search my threats</a>
+    {% if acquisition_owner %}<p>Acquisition account ID <code>{{ acquisition_owner }}</code></p>{% endif %}
+</section>
+{% if events %}
+<div class="decision-table-region" tabindex="0" role="region" aria-label="Search activity table">
+    <table class="decision-table">
+        <thead><tr><th scope="col">UTC time</th><th scope="col">Event</th><th scope="col">Severity</th><th scope="col">Category</th><th scope="col">Sort</th><th scope="col">Page</th><th scope="col">Total results</th><th scope="col">Processing time</th></tr></thead>
+        <tbody>
+        {% for event in events %}
+        <tr>
+            <td>{{ event.created_at_utc.isoformat(timespec='milliseconds') }}Z</td>
+            <td>{{ event.event_type | capitalize }}</td>
+            <td>{{ event.filters_json.severity or 'All' }}</td>
+            <td>{{ event.filters_json.category or 'All' }}</td>
+            <td>{{ event.sort_order | capitalize }}</td>
+            <td>{{ event.page_number }}</td>
+            <td>{{ event.result_count }}</td>
+            <td>{{ event.duration_ms }} ms</td>
+        </tr>
+        {% endfor %}
+        </tbody>
+    </table>
+</div>
+{% else %}
+<p>No recent search activity.</p>
+{% endif %}
+{% endblock %}

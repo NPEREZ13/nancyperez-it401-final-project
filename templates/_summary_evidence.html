@@ -17,6 +17,7 @@
                 <div><dt>Target</dt><dd>{{ record.target or 'Unknown — not recorded' }}</dd></div>
                 <div id="mitigation-{{ record.record_id }}"><dt>Stored mitigation</dt><dd>{{ record.mitigation or 'Unknown — no documented mitigation' }}</dd></div>
                 <div><dt>Source URL</dt><dd>{% if safe_source_links.get(record.record_id) %}<a href="{{ safe_source_links.get(record.record_id) }}" rel="noopener noreferrer">{{ safe_source_links.get(record.record_id) }}</a>{% else %}Unknown — no usable source URL{% endif %}</dd></div>
+                {% include '_source_provenance.html' %}
                 <div><dt>Source dates</dt><dd>{{ record.source_published_at or 'Unknown' }} / {{ record.source_updated_at or 'Unknown' }}</dd></div>
             </dl>
         </article>

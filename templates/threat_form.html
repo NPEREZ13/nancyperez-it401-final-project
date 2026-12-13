@@ -9,10 +9,11 @@
 <form class="profile-form provider-card" method="post" data-threat-save>
     <input type="hidden" name="csrf_token" value="{{ session['records_csrf'] }}">
     {{ threat_name_field(record.get('name', ''), name_choice) }}
-    <div class="filter-field"><label for="severity">Severity</label><select id="severity" name="severity">{% for value in ['Info', 'Low', 'Medium', 'High', 'Critical'] %}<option {% if record.get('severity') == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
+    {% set severity_options = (['Unknown'] if acquired else []) + ['Info', 'Low', 'Medium', 'High', 'Critical'] %}
+    <div class="filter-field"><label for="severity">Severity</label><select id="severity" name="severity">{% for value in severity_options %}<option {% if record.get('severity') == value %}selected{% endif %}>{{ value }}</option>{% endfor %}</select></div>
     {{ category_field(record.get('category', ''), category_choice) }}
     <div class="filter-field"><label for="description">Description</label><textarea id="description" name="description" rows="5" maxlength="16000" required>{{ record.get('description', '') }}</textarea></div>
-    {{ mitigation_field(record.get('mitigation', ''), mitigation_choice) }}
+    {{ mitigation_field(record.get('mitigation', ''), mitigation_choice, acquired) }}
     <button class="button button-primary" type="submit">Save threat</button>
     <a href="{{ url_for('threats.index') }}">Cancel</a>
 </form>

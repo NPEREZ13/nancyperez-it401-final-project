@@ -76,10 +76,14 @@ def item(kind, record_id):
         db.session.commit()
         return "", 204
     try:
-        values = validate_record(kind, request.get_json(), partial=request.method == "PATCH")
+        values = validate_record(kind, request.get_json(), partial=request.method == "PATCH",
+                                 acquired=kind == "threats" and bool(record.source_provider))
     except ValueError as error:
         return {"error": str(error)}, 400
-    for key, value in values.items():
-        setattr(record, key, value)
+    if kind == "threats":
+        record.apply_edits(values)
+    else:
+        for key, value in values.items():
+            setattr(record, key, value)
     db.session.commit()
     return record.to_dict()

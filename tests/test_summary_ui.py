@@ -1,9 +1,10 @@
 from unittest.mock import patch
 import re
 
+import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
-from services.ai_service import AiServiceError, GenerationResult
+from services.ai_service import AiService, AiServiceError, GenerationResult
 from models import StoredIntelligence, UserThreat, db
 from tests.test_database import THREAT, app, client
 
@@ -184,6 +185,7 @@ def test_provider_failure_is_safe_and_does_not_store(app, client):
 
 def test_missing_api_key_preserves_search_and_does_not_store(app, client):
     _seed(app)
+    app.extensions["summary_generator"] = AiService(api_key=None, model="test-model")
     _, csrf, submission = _tokens(client)
 
     response = client.post(
@@ -199,6 +201,32 @@ def test_missing_api_key_preserves_search_and_does_not_store(app, client):
         assert db.session.scalar(
             db.select(db.func.count()).select_from(StoredIntelligence)
         ) == 0
+
+
+@pytest.mark.parametrize("code,banner", [
+    ("credit_balance_exhausted", b"OpenAI API account is out of credits"),
+    ("insufficient_quota", b"OpenAI API quota is exhausted"),
+    ("rate_limit_exceeded", b"summary service is temporarily busy"),
+])
+def test_http_429_shows_the_relevant_banner_and_preserves_search(app, client, code, banner):
+    _seed(app)
+    app.extensions["summary_generator"] = AiService("test-key", "test-model")
+    _, csrf, submission = _tokens(client, category="Phishing")
+    with patch("services.ai_service.requests.post") as post:
+        post.return_value.status_code = 429
+        post.return_value.json.return_value = {"error": {"code": code, "message": "private error"}}
+        response = client.post(
+            "/summaries/generate", data=_payload(csrf, submission, category="Phishing"),
+            follow_redirects=True,
+        )
+
+    post.assert_called_once()
+    assert response.status_code == 200
+    assert banner in response.data
+    assert b"Cloud phishing alert" in response.data
+    assert b"private error" not in response.data
+    with app.app_context():
+        assert db.session.scalar(db.select(db.func.count()).select_from(StoredIntelligence)) == 0
 
 
 def test_invalid_model_output_is_not_persisted(app, client):

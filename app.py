@@ -21,6 +21,8 @@ def create_app(config_name=None, test_config=None):
         GOOGLE_CLIENT_ID=os.environ.get("GOOGLE_CLIENT_ID"),
         GOOGLE_CLIENT_SECRET=os.environ.get("GOOGLE_CLIENT_SECRET"),
         APIFREAKS_API_KEY=os.environ.get("APIFREAKS_API_KEY"),
+        RAPIDAPI_KEY=os.environ.get("RAPIDAPI_KEY"),
+        WIKIMEDIA_CONTACT=os.environ.get("WIKIMEDIA_CONTACT"),
         OPENAI_API_KEY=os.environ.get("OPENAI_API_KEY"),
         OPENAI_MODEL=os.environ.get("OPENAI_MODEL"),
         OPENAI_TIMEOUT_SECONDS=os.environ.get("OPENAI_TIMEOUT_SECONDS", "20"),
@@ -59,10 +61,16 @@ def create_app(config_name=None, test_config=None):
     from routes.summaries import summaries
     from routes.decisions import decisions
     from services.migration import register_migration_command
+    from services.acquisition import register_acquisition_command
+    from services.final_schema import register_final_upgrade
+    from services.search_telemetry import register_search_retention
     app.register_blueprint(records)
     app.register_blueprint(summaries)
     app.register_blueprint(decisions)
     register_migration_command(app)
+    register_acquisition_command(app)
+    register_final_upgrade(app)
+    register_search_retention(app)
 
     from sqlalchemy.exc import SQLAlchemyError
 
