@@ -9,11 +9,19 @@ db = SQLAlchemy()
 
 record_id = db.BigInteger().with_variant(mysql.BIGINT(unsigned=True), "mysql").with_variant(db.Integer(), "sqlite")
 owner_type = db.String(255).with_variant(mysql.VARCHAR(255, charset="ascii", collation="ascii_bin"), "mysql")
+utc_timestamp = db.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
+
+
+def utc_now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
 
 
 class UserThreat(db.Model):
     __tablename__ = "user_threats"
-    __table_args__ = (db.Index("idx_threats_owner", "owner_sub"),)
+    __table_args__ = (
+        db.Index("idx_threats_owner", "owner_sub"),
+        db.UniqueConstraint("owner_sub", "source_provider", "source_external_id", name="uq_threat_owner_source"),
+    )
 
     id = db.Column(record_id, primary_key=True, autoincrement=True)
     owner_sub = db.Column(owner_type, nullable=False)
@@ -22,11 +30,31 @@ class UserThreat(db.Model):
     category = db.Column(db.String(80), nullable=False)
     description = db.Column(db.Text, nullable=False)
     mitigation = db.Column(db.Text, nullable=False)
+    source_provider = db.Column(db.String(64))
+    source_url = db.Column(db.String(512))
+    source_external_id = db.Column(db.String(80))
+    source_published_at = db.Column(utc_timestamp)
+    source_updated_at = db.Column(utc_timestamp)
+    source_acquired_at = db.Column(utc_timestamp)
+    source_edited_at = db.Column(utc_timestamp)
 
     def to_dict(self):
-        return {key: getattr(self, key) for key in (
+        values = {key: getattr(self, key) for key in (
             "id", "name", "severity", "category", "description", "mitigation"
         )}
+        if self.source_provider:
+            for field in ("source_provider", "source_url", "source_external_id"):
+                values[field] = getattr(self, field)
+            for field in ("source_published_at", "source_updated_at", "source_acquired_at", "source_edited_at"):
+                timestamp = getattr(self, field)
+                values[field] = timestamp.replace(tzinfo=timezone.utc).isoformat() if timestamp else None
+        return values
+
+    def apply_edits(self, values):
+        if self.source_provider and any(getattr(self, key) != value for key, value in values.items()):
+            self.source_edited_at = utc_now()
+        for key, value in values.items():
+            setattr(self, key, value)
 
 
 class ProfileDevice(db.Model):
@@ -88,11 +116,23 @@ class StoredIntelligence(db.Model):
         }
 
 
-def utc_now():
-    return datetime.now(timezone.utc).replace(tzinfo=None)
+class SearchEvent(db.Model):
+    __tablename__ = "search_events"
+    __table_args__ = (
+        db.Index("idx_search_owner_created", "owner_sub", "created_at_utc"),
+        db.Index("idx_search_created", "created_at_utc"),
+        db.CheckConstraint("event_type IN ('submission', 'pagination')", name="ck_search_event_type"),
+    )
 
-
-utc_timestamp = db.DateTime().with_variant(mysql.DATETIME(fsp=6), "mysql")
+    id = db.Column(record_id, primary_key=True, autoincrement=True)
+    owner_sub = db.Column(owner_type, nullable=False)
+    event_type = db.Column(db.String(16), nullable=False)
+    filters_json = db.Column(db.JSON(none_as_null=True), nullable=False)
+    sort_order = db.Column(db.String(16), nullable=False)
+    page_number = db.Column(db.Integer, nullable=False)
+    result_count = db.Column(db.Integer, nullable=False)
+    duration_ms = db.Column(db.Integer, nullable=False)
+    created_at_utc = db.Column(utc_timestamp, nullable=False, default=utc_now)
 
 
 class DecisionSession(db.Model):

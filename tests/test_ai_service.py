@@ -3,8 +3,8 @@ import requests
 
 from services import ai_service
 from services.ai_service import (
-    AiConfigurationError, AiProviderError, AiRateLimitError, AiRefusalError,
-    AiResponseError, AiService, AiTimeoutError,
+    AiConfigurationError, AiCreditsExhaustedError, AiProviderError, AiQuotaError,
+    AiRateLimitError, AiRefusalError, AiResponseError, AiService, AiTimeoutError,
 )
 from services.summary_prompt import build_summary_prompt
 
@@ -86,16 +86,24 @@ def test_missing_provider_configuration_never_calls_network(monkeypatch, api_key
     assert called is False
 
 
-def test_rate_limit_is_classified_and_not_retried(monkeypatch):
+@pytest.mark.parametrize("payload,json_error,expected_error", [
+    ({"error": {"code": "credit_balance_exhausted", "type": "insufficient_quota"}}, None, AiCreditsExhaustedError),
+    ({"error": {"code": None, "type": "insufficient_quota"}}, None, AiQuotaError),
+    ({"error": {"code": "api_key_spend_limit_exceeded"}}, None, AiQuotaError),
+    ({"error": {"code": "rate_limit_exceeded"}}, None, AiRateLimitError),
+    ({"error": "private provider text"}, None, AiRateLimitError),
+    (None, ValueError("not JSON"), AiRateLimitError),
+])
+def test_http_429_is_classified_and_not_retried(monkeypatch, payload, json_error, expected_error):
     calls = 0
 
     def rate_limited(*args, **kwargs):
         nonlocal calls
         calls += 1
-        return FakeResponse(status_code=429, payload={"error": "private provider text"})
+        return FakeResponse(status_code=429, payload=payload, json_error=json_error)
 
     monkeypatch.setattr(ai_service.requests, "post", rate_limited)
-    with pytest.raises(AiRateLimitError):
+    with pytest.raises(expected_error):
         AiService("key", "model").generate_summary(prompt_package())
     assert calls == 1
 

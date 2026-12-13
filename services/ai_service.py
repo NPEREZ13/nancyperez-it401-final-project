@@ -24,6 +24,14 @@ class AiRateLimitError(AiServiceError):
     pass
 
 
+class AiQuotaError(AiServiceError):
+    pass
+
+
+class AiCreditsExhaustedError(AiQuotaError):
+    pass
+
+
 class AiTimeoutError(AiServiceError):
     pass
 
@@ -133,6 +141,21 @@ class AiService:
             raise AiProviderError("The model provider could not be reached.") from error
 
         if response.status_code == 429:
+            try:
+                error_payload = response.json()
+            except ValueError:
+                error_payload = None
+            error_info = error_payload.get("error") if isinstance(error_payload, dict) else None
+            if isinstance(error_info, dict):
+                code = error_info.get("code") or error_info.get("type")
+                if code == "credit_balance_exhausted":
+                    raise AiCreditsExhaustedError("The OpenAI API credit balance is exhausted.")
+                if code in (
+                    "insufficient_quota", "billing_hard_limit_reached", "usage_limit_exceeded",
+                    "organization_usage_limit_exceeded", "project_spend_limit_exceeded",
+                    "api_key_spend_limit_exceeded",
+                ):
+                    raise AiQuotaError("The OpenAI API quota is exhausted.")
             raise AiRateLimitError("The model provider rate limit was reached.")
         if response.status_code in (401, 403):
             raise AiConfigurationError("The model provider rejected the credentials or access.")

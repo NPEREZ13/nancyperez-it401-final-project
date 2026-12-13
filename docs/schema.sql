@@ -3,7 +3,7 @@
 -- Apply migrations/20261122_01_add_stored_intelligence.sql to an existing A5 database.
 -- Then apply migrations/20261129_01_add_decision_support.sql for A6.
 -- IF NOT EXISTS preserves existing tables; it does not migrate mismatched schemas.
--- No search-history table is implemented. A6 decision telemetry is defined below.
+-- Apply the final migrations or run flask --app app:create_app upgrade-final for existing installations.
 
 CREATE TABLE IF NOT EXISTS profile_devices (
     id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
@@ -25,7 +25,15 @@ CREATE TABLE IF NOT EXISTS user_threats (
     category VARCHAR(80) NOT NULL,
     description TEXT NOT NULL,
     mitigation TEXT NOT NULL,
+    source_provider VARCHAR(64) NULL,
+    source_url VARCHAR(512) NULL,
+    source_external_id VARCHAR(80) NULL,
+    source_published_at DATETIME(6) NULL,
+    source_updated_at DATETIME(6) NULL,
+    source_acquired_at DATETIME(6) NULL,
+    source_edited_at DATETIME(6) NULL,
     PRIMARY KEY (id),
+    CONSTRAINT uq_threat_owner_source UNIQUE (owner_sub, source_provider, source_external_id),
     KEY idx_threats_owner (owner_sub)
 );
 
@@ -117,3 +125,19 @@ CREATE TABLE IF NOT EXISTS decision_telemetry (
 	CONSTRAINT ck_decision_event_type CHECK (event_type IN ('recommendation_displayed', 'confidence_displayed', 'alternative_selected', 'decision_submitted', 'feedback_submitted', 'rating_submitted')),
 	FOREIGN KEY(session_id) REFERENCES decision_sessions (id) ON DELETE RESTRICT
 )ENGINE=InnoDB;
+
+CREATE TABLE IF NOT EXISTS search_events (
+    id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+    owner_sub VARCHAR(255) CHARACTER SET ascii COLLATE ascii_bin NOT NULL,
+    event_type VARCHAR(16) NOT NULL,
+    filters_json JSON NOT NULL,
+    sort_order VARCHAR(16) NOT NULL,
+    page_number INT NOT NULL,
+    result_count INT NOT NULL,
+    duration_ms INT NOT NULL,
+    created_at_utc DATETIME(6) NOT NULL,
+    PRIMARY KEY (id),
+    KEY idx_search_owner_created (owner_sub, created_at_utc),
+    KEY idx_search_created (created_at_utc),
+    CONSTRAINT ck_search_event_type CHECK (event_type IN ('submission', 'pagination'))
+) ENGINE=InnoDB;

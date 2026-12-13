@@ -51,6 +51,7 @@ def index():
 @threats.route("/my-threats/<int:record_id>/edit", methods=["GET", "POST"])
 def edit(record_id=None):
     existing = owned(record_id) if record_id is not None else None
+    acquired = bool(existing and existing.source_provider)
     record = existing.to_dict() if existing else {}
     error = None
     if request.method == "POST":
@@ -60,21 +61,20 @@ def edit(record_id=None):
         try:
             record["name"] = selected_threat_name(request.form)
             record["category"] = selected_category(request.form)
-            record["mitigation"] = selected_mitigation(request.form)
-            values = validate_record("threats", record)
+            record["mitigation"] = selected_mitigation(request.form, allow_undocumented=acquired)
+            values = validate_record("threats", record, acquired=acquired)
         except ValueError as validation_error:
             error = str(validation_error)
         else:
             if existing:
-                for key, value in values.items():
-                    setattr(existing, key, value)
+                existing.apply_edits(values)
                 db.session.commit()
                 created = True
             else:
                 _, created = create_threat_once(account_owner(), values)
             flash("Threat record saved." if created else "This threat is already saved. No duplicate was added.")
             return redirect(url_for("threats.index"))
-    return render_template("threat_form.html", record=record, editing=record_id is not None, error=error,
+    return render_template("threat_form.html", record=record, editing=record_id is not None, error=error, acquired=acquired,
                            name_choice=request.form.get("name_choice") if request.method == "POST" else None,
                            category_choice=request.form.get("category_choice") if request.method == "POST" else None,
                            mitigation_choice=request.form.get("mitigation_choice") if request.method == "POST" else None), (400 if error else 200)

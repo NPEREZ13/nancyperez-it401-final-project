@@ -1,0 +1,9 @@
+<div><dt>Provider</dt><dd>{% if original_source %}<a href="{{ original_source }}" rel="noopener noreferrer">{{ record.source_provider }}</a>{% else %}{{ record.source_provider or 'Unknown' }}{% endif %}</dd></div>
+{% if record.source_provider %}
+<div><dt>Source identifier</dt><dd>{{ record.source_external_id or 'Unknown' }}</dd></div>
+<div><dt>Acquired (UTC)</dt><dd>{{ record.source_acquired_at or 'Unknown' }}</dd></div>
+{% if record.source_edited_at %}<div><dt>Edited locally (UTC)</dt><dd>{{ record.source_edited_at }}</dd></div>{% endif %}
+{% if record.source_provider == 'Wikipedia' %}
+<div><dt>Attribution</dt><dd>Adapted from Wikipedia contributors under <a href="https://creativecommons.org/licenses/by-sa/4.0/" rel="noopener noreferrer">CC BY-SA 4.0</a>.</dd></div>
+{% endif %}
+{% endif %}

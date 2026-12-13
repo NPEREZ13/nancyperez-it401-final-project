@@ -10,8 +10,8 @@ from flask import (
 
 from models import StoredIntelligence, db
 from services.ai_service import (
-    AiConfigurationError, AiProviderError, AiRateLimitError, AiRefusalError, AiServiceError,
-    AiResponseError, AiTimeoutError,
+    AiConfigurationError, AiCreditsExhaustedError, AiProviderError, AiQuotaError,
+    AiRateLimitError, AiRefusalError, AiResponseError, AiServiceError, AiTimeoutError,
 )
 from services.records import current_owner, owned_query
 from services.decision_storage import get_or_create_session
@@ -110,6 +110,14 @@ def generate():
     except AiConfigurationError as error:
         current_app.logger.error("Summary provider configuration failed (%s)", type(error).__name__)
         flash("Threat summarization is not configured. Ask an administrator to check the model settings.", "error")
+        return redirect(return_url)
+    except AiCreditsExhaustedError:
+        current_app.logger.error("OpenAI API credits exhausted during summary generation")
+        flash("The OpenAI API account is out of credits. Add credits in OpenAI API billing to generate summaries.", "error")
+        return redirect(return_url)
+    except AiQuotaError:
+        current_app.logger.error("OpenAI API quota exhausted during summary generation")
+        flash("OpenAI API quota is exhausted. Check API billing and usage limits to resume summaries.", "error")
         return redirect(return_url)
     except AiRateLimitError as error:
         current_app.logger.error("Summary provider rate limited (%s)", type(error).__name__)

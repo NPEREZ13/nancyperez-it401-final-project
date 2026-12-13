@@ -5,7 +5,7 @@
 - **Application name:** ThreatLense
 - **Student:** Nancy Perez
 - **Course:** IT401
-- **Assignment:** Semester Project - Assignment 6 (A6): Decision Support Systems, extending A5 Threat Summarization
+- **Assignment:** IT401 Final Project, extending A5 Threat Summarization and A6 Decision Support
 
 ## Project Overview
 
@@ -13,7 +13,7 @@ ThreatLense is a Flask cybersecurity intelligence application for recording inci
 
 Google accounts own their saved threats and devices in Aiven MySQL. Visitors can browse the original demonstration dataset; users can also start a private browser workspace before signing in. Search improves the application by finding relevant saved incidents and response guidance without manually reviewing every record. Filters, relevance ranking, alphabetical ordering, and pagination make results easier to review.
 
-**Current implementation status:** search, ranked retrieval, threat/device CRUD, OpenAI-backed structured threat summarization, validation, and stored-summary history/detail views are implemented. Search telemetry and the A3 web scraper are not implemented in this working tree. The dashboard's counters and live-monitor graphics are demonstration content, not measured live telemetry. Example threats are not live security advisories.
+ThreatLense combines private threat search and CRUD with two operator-run acquisition sources, search activity, A5 structured summaries, and A6 decision review. The dashboard's counters and monitor graphics contain demonstration data. See the [no-credit presentation walkthrough](#presentation-walkthrough-without-ai-credits) and the [two-user evaluation sheet](docs/final-user-evaluation.md).
 
 A6 adds a dedicated investigation-priority review page linked from valid saved A5 summaries. It uses only that generation's recorded evidence and validated findings. It does not generate new AI advice or change the A5 artifact.
 
@@ -31,23 +31,28 @@ A6 adds a dedicated investigation-priority review page linked from valid saved A
 | Pagination | 10 results per page, Previous/Next links, result range, and page count. |
 | State preservation | Page links preserve the original query, filters, sort, and selected collection. New search clears the search state. |
 | Private retrieval | Searches include only the current Google account or browser workspace's records. |
-| Search telemetry | Not implemented: no application search-history table, event recorder, click tracking, or history screen. |
+| Search telemetry | Private search submissions and pagination events with filters, sort, counts, elapsed processing time, and UTC time. |
 
 Open `/explore?tab=search`, enter a query, and select **Search threats**. Search does not require source-code edits. Anonymous search never exposes other users' records or silently searches the public collection.
 
-## Search Workflow
+## Architecture
 
 ```mermaid
-flowchart LR
-    A[GET search form] --> B[Preserve original query]
-    B --> C[Trim and casefold search value]
-    C --> D{Nonempty query?}
-    D -- No --> E[Validation message and no results]
-    D -- Yes --> F[Retrieve trusted owner's candidates in batches]
-    F --> G[Apply keyword and filters]
-    G --> H[Rank or sort matching IDs]
-    H --> I[Select requested page]
-    I --> J[Fetch up to 10 records and display]
+flowchart TD
+    W[Wikipedia public breach tables] --> I[Flask CLI and source validation]
+    R[JFreaks security lookup via RapidAPI] --> I
+    I --> T[(Aiven MySQL threat records with provenance)]
+    C[Account and workspace threat CRUD] --> T
+    D[Profile device checks via API Freaks] --> P[(Aiven MySQL devices)]
+    S[Owner-scoped Explore search] --> F[Filter, rank, paginate]
+    T --> F
+    F --> E[Search results and source attribution]
+    F --> B[(Private search activity in MySQL)]
+    B --> H[Search activity view]
+    E --> A[A5 bounded source context and OpenAI generation]
+    A --> V[Validate citations and save snapshot]
+    V --> Q[A6 evidence and investigation comparison]
+    Q --> O[(Saved decisions, feedback, and A6 events)]
 ```
 
 The retrieval sequence is **Retrieve -> Filter -> Rank -> Paginate -> Display**. The route receives the request and constructs links; the search service coordinates retrieval; templates display the form and results.
@@ -82,13 +87,16 @@ The service reads candidates in keyset batches of at most 100 rows, retaining co
 
 ## Search Telemetry
 
-**Current behavior:** the application does not persist search activity, durations, result clicks, zero-result searches, or per-user history. The `stored_intelligence` table described below stores completed summary artifacts, not search telemetry. The dashboard's "Global telemetry" label is a visual demonstration and does not indicate search instrumentation.
+From **Explore → Search my threats → View search activity**, an account or browser workspace can view its most recent 50 events from the last 30 days. Nonblank keyword GETs without a page parameter count as submissions. Previous/Next links carry a pagination marker and record the page served, including navigation back to page 1. Refreshing a qualifying URL can record another event. Browse, blank queries, anonymous visits, and ordinary returns from a summary or decision do not record events.
 
-GET queries can appear in browser history and development HTTP access logs because they are part of the URL. These are not a structured application search-history system. Do not enter credentials or other secrets into a search query.
+Events store the trusted owner key, event type, severity and category filters, effective sort, served page, total matches including zero, search processing milliseconds, and UTC time. Custom filter values are represented as `Custom filter`. The recorder excludes search terms, hashes, comments, request IPs, and result identities. GET search text remains in browser history and may appear in HTTP access logs. A5 saves its own search context as part of the summary artifact. [Offline search evaluation](docs/search-evaluation.json) describes a separate earlier exercise.
 
-[docs/search-evaluation.json](docs/search-evaluation.json) records deliberately executed offline evaluation queries and outcomes. It is **evaluation evidence, not production search telemetry**. No telemetry-failure recovery path is implemented because there is no recorder.
+Search activity stays with its original scope, including after a browser workspace's threats and summaries are moved to an account. The signed session determines which history is visible. The search response can still render when the separate telemetry transaction fails. To permanently remove expired events across all scopes, run the preview command first, then run the same command with `--apply`. Database operators can read the underlying table. No background purge is scheduled.
 
-A future telemetry implementation could record a trusted owner subject, submitted/normalized query, selected filters/sort/page, result count, duration, and UTC timestamp. Those events could identify common terms, zero-result patterns, slow searches, and opportunities for suggestions or recommendations. A later design should define consent, access controls, retention/deletion, and sensitive-query handling. Recording should fail independently without preventing results from displaying; that behavior still needs implementation and tests.
+```powershell
+python -m flask --app app:create_app purge-search-activity
+python -m flask --app app:create_app purge-search-activity --apply
+```
 
 ## Database Schema
 
@@ -96,21 +104,12 @@ Flask-SQLAlchemy maps the existing Aiven tables, A5 `stored_intelligence`, and t
 
 | Table / model | Purpose | Primary key | Important attributes | Relationships |
 | --- | --- | --- | --- | --- |
-| `user_threats` / `UserThreat` | Account/workspace-owned saved incidents | `id`, BIGINT UNSIGNED AUTO_INCREMENT | `owner_sub` ASCII VARCHAR(255); `name` VARCHAR(120); `severity` VARCHAR(10); `category` VARCHAR(80); `description` TEXT; `mitigation` TEXT | Logical ownership by Google subject or browser-workspace key; index `idx_threats_owner`. |
+| `user_threats` / `UserThreat` | Account/workspace-owned saved incidents | `id`, BIGINT UNSIGNED AUTO_INCREMENT | Owner, name, severity, category, description, mitigation, nullable source provider, original URL, external identifier, and UTC source timestamps | Unique `(owner_sub, source_provider, source_external_id)` for sourced rows. Manual and legacy records can have null provenance. |
 | `profile_devices` / `ProfileDevice` | Saved devices and latest IP reputation check | `id`, BIGINT UNSIGNED AUTO_INCREMENT | `owner_sub` ASCII VARCHAR(255); `name` VARCHAR(80); `ip_address` VARCHAR(45); nullable `result_json` JSON and `checked_at` DATETIME; server-generated `created_at` DATETIME | Same logical ownership; index `idx_devices_owner`. |
 | `stored_intelligence` / `StoredIntelligence` | Auditable, validated threat-summary generations | `id`, BIGINT UNSIGNED AUTO_INCREMENT | Owner request, validated output JSON, prompt version, actual model identifier, UTC generation time, source ID JSON, and exact context snapshot JSON | Same logical ownership; composite index `idx_intelligence_owner_generated`. Source IDs refer logically to supplied `user_threats` rows while the snapshot preserves generation evidence if a source later changes. |
+| `search_events` / `SearchEvent` | Search submissions and pagination | `id`, BIGINT UNSIGNED AUTO_INCREMENT | Owner, event type, filters JSON, sort, page, total matches, duration in milliseconds, and UTC event time | Owner/time index for private history and UTC index for retention. |
 
 Ownership columns use case-sensitive `ascii_bin`. There is no persisted User table or foreign key between these tables; the owner subject is the application-level relationship. API datetimes use ISO strings. Checked timestamps with offsets are converted to UTC before storage; naive values are treated as UTC.
-
-### Proposed telemetry schema - not applied
-
-No search-history table exists. A6 decision telemetry is separate and has its own migration below. The following search telemetry schema is a **future design**, not a claim about the live database:
-
-| Proposed table | Purpose | Primary key | Proposed attributes | Relationships |
-| --- | --- | --- | --- | --- |
-| `search_history` | Record completed searches for evaluation and later recommendations | `id`, BIGINT UNSIGNED | `owner_sub`, `query_text`, `normalized_query`, `filters_json`, `sort_order`, `page_number`, `result_count`, `duration_ms`, `created_at` (UTC) | Owner-scoped logical relationship to the same account/workspace; index owner and timestamp. No click/record relationship is implemented. |
-
-A versioned additive migration, SQLAlchemy model, recorder, failure handling, and owner-scoped history interface are required before this proposed table can be described as a current feature.
 
 ## Intelligence Generation
 
@@ -237,14 +236,14 @@ mysql --host=$env:MYSQL_HOST --port=$env:MYSQL_PORT --user=$env:MYSQL_USER --pas
 
 The migration creates only the missing summary table; it does not drop, reset, or rewrite existing threat/device data. Flask does not run DDL automatically.
 
-## Current Features Through A5
+## Application Features
 
-| Feature through A5 | Status and implementation |
+| Feature | Status and implementation |
 | --- | --- |
 | Homepage | Responsive dashboard with demonstration metrics and threat cards; shared navigation/footer. |
 | Google profile | Google OpenID Connect sign-in, verified-email check, My Profile, and CSRF-protected sign-out. |
-| API integration | API Freaks public-IP reputation lookup from a saved profile device; saved findings and check timestamp. Uses a 10-second timeout and safe provider errors. |
-| Web scraping | Not present in the current working tree. A3 contains a breach-scraper implementation; restoration/integration remains outstanding. JSON import is not web scraping. |
+| API integration | Direct API Freaks for profile device checks. JFreaks IP Geolocation via the RapidAPI gateway for private threat acquisition. |
+| Web scraping | The A3 Wikipedia breach-table parser is adapted for bounded, attributed imports into private account threat records. |
 | MySQL persistence | Flask-SQLAlchemy/PyMySQL maps existing Aiven tables with CA and hostname verification. |
 | CRUD operations | Account threat create/edit/delete, device CRUD, and owner-scoped JSON APIs. |
 | Threat entry | Name, category, and mitigation choices with Other fields; severity and incident description. |
@@ -253,7 +252,7 @@ The migration creates only the missing summary table; it does not drop, reset, o
 | Filtering | Severity and category combined with keyword matching. |
 | Sorting and ranking | Weighted relevance or alphabetical ordering, deterministic ties. |
 | Pagination | 10 records/page, ranges, Previous/Next navigation, preserved search state. |
-| Search telemetry | Not implemented; proposed schema and intended uses documented separately. |
+| Search telemetry | Owner-scoped activity for searches and pagination, with separate best-effort writes. |
 | Threat summarization | POST action on private Search results; ranked five-record/12,000-byte context, OpenAI Responses API Structured Outputs, versioned injection-resistant prompt, strict output/citation validation, saved history/detail views, escaped JSON, and auditable storage. |
 | Data validation | Required fields, type/length checks, allowed severities, IPv4/IPv6 validation, JSON/date validation, CSRF and owner scoping. |
 | Other pages | Threat Briefs and About; public demo collection imported from the original JSON. |
@@ -275,7 +274,7 @@ nancyperez-it401-final-project/
 |-- requirements.txt
 |-- .env.example                   # Names/placeholders only; actual .env is ignored
 |-- models/
-|   `-- __init__.py                 # Threat/device/A5 models and four A6 models
+|   `-- __init__.py                 # Threat/device, search activity, A5 and A6 models
 |-- routes/
 |   |-- main.py                    # General pages and Add Threat form
 |   |-- search.py                  # Explore GET requests, page URLs, rendering
@@ -298,6 +297,11 @@ nancyperez-it401-final-project/
 |   |-- summary_storage.py          # Validated output and audit persistence
 |   |-- decision_support.py         # Pure, versioned prioritization/confidence rules
 |   |-- decision_storage.py         # Frozen sessions/options, decisions and telemetry
+|   |-- acquisition.py             # Account-scoped provider imports
+|   |-- data_breaches.py            # A3 Wikipedia table parser and bounded scrape
+|   |-- rapidapi_intelligence.py    # RapidAPI public IP security client
+|   |-- search_telemetry.py         # Search events and retention command
+|   |-- final_schema.py             # Explicit final project migration command
 |   |-- migration.py               # Explicit, duplicate-safe legacy JSON import
 |   |-- categories.py              # Category form choices
 |   |-- threat_names.py            # Threat-name form choices
@@ -390,17 +394,15 @@ For Google sign-in, the OAuth web client must allow `http://127.0.0.1:5000/auth/
 
 ### 5. Apply database setup or migrations as appropriate
 
-**Existing Aiven database:** preserve the existing tables and apply the additive A5 migration once. Do not drop/recreate tables or run `db.create_all()`/`db.drop_all()` against Aiven. Flask-Migrate is not installed, so there is no `flask db upgrade` command. With the MySQL client available and the intended environment variables loaded, run:
+**Existing Aiven database:** use the configured `.env` and an account with permission to create and alter tables. Run the explicit upgrade against the intended MySQL 8.0.16+ database:
 
 ```powershell
-mysql --host=$env:MYSQL_HOST --port=$env:MYSQL_PORT --user=$env:MYSQL_USER --password --ssl-ca=$env:MYSQL_SSL_CA --ssl-mode=VERIFY_IDENTITY --database=$env:MYSQL_DATABASE --execute="source migrations/20261122_01_add_stored_intelligence.sql"
+python -m flask --app app:create_app upgrade-final
 ```
 
-The client prompts for the password so it is not placed in shell history. The migration uses only `CREATE TABLE IF NOT EXISTS`; it does not modify or discard `user_threats` or `profile_devices`. Review the target database and migration file before applying production DDL.
+The command applies the versioned A5 and A6 table scripts, [nullable threat provenance columns and an owner/source unique key](migrations/20261207_01_add_threat_provenance.sql), and [the search events table](migrations/20261207_02_add_search_events.sql). Historical rows retain null provenance. The command can be rerun on the expected schema. It stops if it finds only part of the provenance change. MySQL DDL commits implicitly, so review any mismatched schema before retrying. Application startup does not apply migrations.
 
-**A6 upgrade:** also apply `migrations/20261129_01_add_decision_support.sql` after A5, following [the A6 upgrade instructions](#upgrade-an-existing-a5-mysql-database) below. Flask never applies it automatically.
-
-**New, empty development database:** connect with a MySQL client using verified TLS, select the intended database, and apply [docs/schema.sql](docs/schema.sql). The script creates only missing tables and does not repair mismatched existing definitions. Compare an existing schema before any separately planned migration. A6 decision tables are included; the proposed search-history table is not included. Existing databases also need the A6 upgrade described below.
+**New, empty development database:** apply [docs/schema.sql](docs/schema.sql) with a MySQL client using verified TLS and the intended database name. This creates the base tables and all final-project tables.
 
 Optionally preview/import original demo threats for public Browse:
 
@@ -417,7 +419,7 @@ Private import uses `--owner-sub "verified-user-subject"` instead of `--public-d
 python app.py
 ```
 
-Open [ThreatLense](http://127.0.0.1:5000). Sign in with Google, add threats through **Add Threat** or **My threats**, then use **Explore -> Search my threats**. For production, use HTTPS, a production WSGI server, and `FLASK_ENV=production` to disable debug and enable secure session cookies.
+Open ThreatLense at `http://127.0.0.1:5000`. Sign in with Google, add threats through **Add Threat** or **My threats**, then use **Explore → Search my threats**. For production, use HTTPS, a production WSGI server, and `FLASK_ENV=production` to disable debug and enable secure session cookies.
 
 ### 7. Run verification
 
@@ -426,7 +428,7 @@ python -m pytest -q
 python docs/evaluate_search.py
 ```
 
-The local suite uses isolated in-memory SQLite; MySQL tests are skipped unless explicitly enabled. The historical A5 run recorded **154 passed and 7 skipped**. The current A6 regression run recorded **252 passed and 8 skipped**; routine tests use mocked AI and SQLite. Separate live MySQL provisioning/read verification is documented under A6; no live provider call or live MySQL write/concurrency suite is claimed.
+The local suite uses isolated SQLite and mocked sources. MySQL tests are skipped unless explicitly enabled. See [final verification](#final-verification) for the checks run for this submission.
 
 To opt into the live suite:
 
@@ -440,6 +442,50 @@ try {
 ```
 
 Live tests insert only UUID-owned synthetic records and clean up their own rows. They perform no table DDL. Interrupting a live test can leave synthetic rows, and AUTO_INCREMENT counters may advance even after rollback/deletion.
+
+## Acquisition and Final Demonstration
+
+### Sources and provenance
+
+- **Wikipedia.** The `nancyperez-it401-a3` branch introduced `services/data_breaches.py` in `a61a370`. The restored parser uses the same breach tables and column mapping. It checks the current robots rules with a contact-bearing User-Agent, waits at least one second after fetching `robots.txt`, and requests a single canonical article. Downloads cap at 128 KiB for robots rules and 6 MiB for HTML, with connect/read timeouts, a streaming time budget, and no redirects, subpage requests, background scraping, or retries. Run occasional manual imports and honor `Retry-After` on a 429. [Public breach table](https://en.wikipedia.org/wiki/List_of_data_breaches) · [robots.txt](https://en.wikipedia.org/robots.txt) · [Wikimedia robot policy](https://wikitech.wikimedia.org/wiki/Robot_policy) · [User-Agent policy](https://foundation.wikimedia.org/wiki/Policy:Wikimedia_Foundation_User-Agent_Policy)
+- **RapidAPI.** The gateway request sends `GET https://ip-geolocation3.p.rapidapi.com/ipgeo` with `ip` and `include=security`, plus `X-RapidAPI-Key` and `X-RapidAPI-Host`. The importer checks the returned IP, numeric `security.threat_score`, and Boolean `is_known_attacker`, `is_tor`, `is_proxy`, and `is_anonymous`. This supports private investigation of public IP reputation. A zero score with all four flags false saves no new threat. The importer keeps the score and flag descriptions on positive observations and discards the full provider payload. Configure a RapidAPI app subscription with access to `include=security` and verify the plan permits your intended use of the results. The listing shows a Basic tier, but security access on that tier and any associated charges remain unverified. [JFreaks endpoint and response examples](https://rapidapi.com/jfreaks-jfreaks-default/api/ip-geolocation3) · [RapidAPI authentication](https://docs.rapidapi.com/docs/configuring-api-authentication) · [Provider terms](https://ipgeolocation.io/tos.html)
+
+Wikipedia imports adapt and credit Wikipedia contributors under [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Importable rows have an organization name and a valid single year. Numeric estimates and short source labels may accompany the basic incident facts. Wikipedia has no stable incident identifier for these rows, so the importer hashes the normalized organization name and incident year, skips conflicting rows for the same organization/year within the fetched page, and limits a run to 25 records. Changes to an organization name or incident year can yield a new identity. The RapidAPI importer uses the canonical IP as the source key. Both sources skip duplicates for that account and keep the first saved observation, including any local edits. A source outage leaves prior rows available.
+
+Imported records carry the provider, source URL, identifier, and UTC acquisition time. Publication and update times remain empty when the source lacks them. The breach year stays in the incident description. The import preserves `Unknown` severity and leaves mitigation empty. A sourced record can be updated through the existing CRUD interface, which records a local-edit timestamp. A5 copies the available provenance into its frozen evidence, and A6 displays that snapshot. If all cited options have unknown severity, A6 can show and compare evidence while withholding a first-investigation recommendation.
+
+### Stage the presentation account
+
+1. Follow [installation](#installation-instructions), including `upgrade-final` and `python app.py`. Set `WIKIMEDIA_CONTACT` in `.env` to your operator email or HTTPS contact URL if importing Wikipedia records into a fresh account.
+2. Sign into the presentation account. Find its **Acquisition account ID** under **Explore → Search my threats → View search activity**. Run the Wikipedia import in PowerShell from the repository root with the virtual environment active. Skip the import if that account already has suitable acquired records. The original verification rows belong to a separate private scope.
+
+   ```powershell
+   $threatLenseOwner = Read-Host 'Acquisition account ID'
+   python -m flask --app app:create_app acquire-threats wikipedia --owner-sub $threatLenseOwner --limit 12 --apply
+   ```
+
+   Save the import's counts for the presentation. A preview also makes a provider request. The recorded RapidAPI command used `acquire-threats rapidapi --owner-sub $threatLenseOwner --ip 185.220.100.254 --apply` with a subscribed `RAPIDAPI_KEY`. The [verified result](#final-verification) can be presented without repeating the lookup.
+
+### Presentation walkthrough without AI credits
+
+1. **Acquisition and persistence.** Show the Wikipedia import count and the verified Aiven result of 12 inserts followed by 12 duplicate skips. For RapidAPI, report the one authenticated JFreaks request for `185.220.100.254`. Explore displayed its saved attribution from Aiven record #110 in the isolated verification account. Use the recorded result when presenting from a different account.
+2. **Search and provenance.** In the presentation account, open **Explore → Search my threats**. Search `data breach`, select **Data Breach**, and sort alphabetically. Look for **ADT (2026)**, **Aura (2026)**, or **Canvas (2026)** if the source still includes them. Point out the provider, source identifier, acquisition time, and original link. Show `Unknown` severity and **No documented mitigation**. Reload the page to display the same saved evidence without reacquiring it.
+3. **Search telemetry.** Select **Next** if 11 or more records match. Search for a deliberately unmatched phrase, then open **View search activity**. Point out a **Submission**, a **Pagination** event, and a submission with **0** results. Show the UTC time, applied filters, sort, result count, and processing time. The activity view omits the query text. Keep the acquisition account ID out of any projected crop or screenshot.
+4. **Unavailable AI.** Show the [A5 scripted 429 screenshot](docs/screenshots/a5-unavailable-scripted.png). Explain that the application shows a warning and keeps search results available. The earlier live request failed because API credits were exhausted. Aiven confirmed that zero summaries and zero decision sessions were created in that verification scope. Use the existing screenshot during the presentation and leave **Summarize results** untouched.
+5. **A5/A6 scripted demonstration.** Show the [comparison](docs/screenshots/a6-comparison.png), [saved decision](docs/screenshots/a6-feedback-saved-decision.png), and [insufficient-options fallback](docs/screenshots/a6-fallback-insufficient-options.png). Caption each image **Scripted Edge test · Synthetic records · Mocked A5 output**. Explain the comparison and saved-choice controls using those fixtures. The displayed Critical, High, and Low values belong to the synthetic test records. The live imports retain `Unknown` severity.
+
+Use the [two-user evaluation sheet](docs/final-user-evaluation.md) to test search, evidence interpretation, and search activity without A5 generation.
+
+## Final Verification
+
+| Verification type | Observed result |
+| --- | --- |
+| **Live** Wikipedia, persistence, and search activity | Fetched Wikipedia's robots rules and breach page, committed 12 normalized rows to an isolated Aiven scope, and skipped all 12 in a duplicate persistence pass. Edge showed the imported data in Explore. Aiven retained a search submission and two pagination events. The browser used a test identity. |
+| **Live** RapidAPI | One authenticated JFreaks lookup returned security fields for `185.220.100.254`, including a provider score of 100. Aiven saved attributed record #110. Explore returned HTTP 200 and rendered the provider and undocumented mitigation. ThreatLense kept severity `Unknown`. |
+| **Live** Aiven migration and regression | Applied and reran the additive migration. Confirmed nullable provenance columns, the owner/source unique key, and the search events table. The existing threat and device counts were unchanged. All 8 opt-in MySQL tests passed, including CRUD and A6 storage constraints and concurrency. |
+| **Scripted** A5/A6 and failure handling | **272 passed, 8 live tests skipped** in the local regression run. The separate A6 Edge screenshots used synthetic SQLite records and mocked A5 output. A scripted A5 snapshot with live Wikipedia records also drove an A6 decision and test comment in Aiven. The offline Edge 429 capture confirmed a warning, a preserved search result, and zero saved summaries. [A5 screenshot](#a5-screenshot) · [A6 screenshots](#a6-screenshots) |
+| **Incomplete** live AI verification | With the key and model configured, both live generation attempts returned HTTP 429. The retry identified `credit_balance_exhausted`. An Aiven check found zero A5 summaries and zero A6 sessions in that verification scope. Factual grounding and A6 review of actual OpenAI output remain unverified. The presentation uses the screenshot evidence and makes no further live OpenAI calls. [OpenAI API error codes](https://developers.openai.com/api/docs/guides/error-codes) |
+| **Planned** human evaluation | Two participants will test finding and interpreting acquired records and recovering from an empty search. No participant results have been collected. [Task sheet](docs/final-user-evaluation.md) |
 
 ## Environment Variables
 
@@ -457,13 +503,15 @@ Use the existing variable names; no actual credentials are included here or in `
 | `GOOGLE_CLIENT_ID` | Required for Google login | Existing OAuth web client ID. |
 | `GOOGLE_CLIENT_SECRET` | Required for Google login | Existing OAuth web client secret. |
 | `APIFREAKS_API_KEY` | Required for profile IP checks | Server-side API Freaks credential, sent in a header. |
+| `WIKIMEDIA_CONTACT` | Required for Wikipedia imports | Real operator email or HTTPS contact URL in the scraper's User-Agent. |
+| `RAPIDAPI_KEY` | Required for RapidAPI imports | Server-side app key from a RapidAPI subscription with access to JFreaks `include=security`. |
 | `OPENAI_API_KEY` | Required for A5 generation | Server-side OpenAI API credential. It is sent only in the backend Authorization header. |
 | `OPENAI_MODEL` | Required for A5 generation | Structured-Output-capable model requested from the Responses API, for example `gpt-4o-mini`. |
 | `OPENAI_TIMEOUT_SECONDS` | Optional | Provider timeout from 1 to 60 seconds; defaults to 20. Requests are not automatically retried. |
 | `FLASK_ENV` | Optional | `development`/default or `production`. |
 | `RUN_MYSQL_INTEGRATION` | Tests only, optional | `1` explicitly enables live database tests. |
 
-`API_KEY` and `AI_SERVICE_API_KEY` remain legacy configuration placeholders and do not configure A5. Use the explicit `OPENAI_` variables above. No RAPIDAPI_KEY or DB_USERNAME aliases replace the actual MYSQL_ settings.
+Use the explicit `OPENAI_`, `MYSQL_`, and acquisition variables above. `API_KEY` and `AI_SERVICE_API_KEY` remain legacy configuration placeholders.
 
 ## Error Handling
 
@@ -485,7 +533,7 @@ Use the existing variable names; no actual credentials are included here or in `
 | Ownership/CSRF | No identity gives API 401; another owner's record gives 404; missing/invalid form CSRF gives 400. |
 | Provider errors | API timeouts, bad keys, exhausted credits, rate limits, and malformed responses produce safe messages. Previous saved device results remain after a failed check. |
 | Google login errors | Missing configuration, rejected/unverified identity, OAuth state, and token-validation errors show a message without saving OAuth tokens. |
-| Telemetry failures | No recorder exists, so no telemetry-specific failure handling currently exists. A future recorder must fail independently of search. |
+| Telemetry failures | Search activity uses a separate best-effort database transaction. The user still receives retrieved search results if the event cannot be saved. |
 
 ## Search Evaluation
 
@@ -525,18 +573,11 @@ An unmatched query keeps the ordinary search interface available and presents an
 
 Additional verified captures are available for [filtering](docs/screenshots/a4-search-filtered.png), [pagination](docs/screenshots/a4-search-pagination.png), and [alphabetical sorting](docs/screenshots/a4-search-sorted.png).
 
-### A5 screenshot status and exact capture steps
+### A5 screenshot
 
-A5 summary screenshots were not captured during the documented automated verification because that run intentionally used mocked model responses and did not exercise a live OpenAI request or a live MySQL account. No placeholder or broken A5 image links are included.
+**Scripted Edge test · Simulated HTTP 429 · Synthetic SQLite record.** The browser captured the application's existing warning and the preserved search results. The test blocked outbound requests and confirmed that no summary was saved. There is no standalone screenshot of successful A5 generation. The [A6 screenshots](#a6-screenshots) show the downstream interface with mocked A5 evidence.
 
-To capture the required screens from a configured development instance:
-
-1. Apply `migrations/20261122_01_add_stored_intelligence.sql`, configure the placeholder environment variables described above, start Flask, sign in, and ensure the account has several saved threats.
-2. Open **Search**, enter a query that returns saved threats, optionally select severity/category/sort, and capture the complete results state as `docs/screenshots/a5-search-results.png`.
-3. Select **Summarize results** once. While the button is disabled and the loading label is visible, optionally capture `docs/screenshots/a5-generation-loading.png`; after success, capture the generated summary, findings, source links, limitations, selected-count notice, timestamp, and model as `docs/screenshots/a5-generated-summary.png`.
-4. Expand **View validated structured JSON** and capture the escaped JSON block as `docs/screenshots/a5-structured-json.png`.
-5. Open **Summaries** and capture the owner-scoped history list as `docs/screenshots/a5-summary-history.png`. Open one stored generation and capture its request, output, metadata, and source-context snapshot as `docs/screenshots/a5-summary-detail.png`.
-6. To capture safe error handling, temporarily remove or rename `OPENAI_API_KEY` in the local `.env`, restart Flask, repeat the same search, and select **Summarize results**. Capture the clear configuration error plus preserved results as `docs/screenshots/a5-error-handling.png`, then restore the key and restart. Never place the key or `.env` contents in a screenshot.
+![Scripted A5 provider failure with search results still displayed](docs/screenshots/a5-unavailable-scripted.png)
 
 ## Design Decisions and Limitations
 
@@ -555,8 +596,8 @@ Remaining limitations:
 - The current threat schema lacks separate target, source URL, and source-date columns, so those context values are honestly `null` unless the database model is expanded.
 - A configured OpenAI account is required. Generation adds network latency, cost, rate-limit exposure, and provider availability risk; the implementation deliberately performs no unlimited retries.
 - JSON Schema compliance and valid citation IDs establish structure and provenance membership, not factual agreement. Human source review is still required.
-- Automated tests mock provider responses and use isolated SQLite. A separate live MySQL migration/read check is documented below; live provider grounding and MySQL decision-write/concurrency checks remain unverified.
-- Search telemetry/history and the A3 breach scraper are absent from the current working tree. GET search terms may appear in browser or access logs.
+- Local tests mock provider responses and use SQLite. [Final verification](#final-verification) records the separate Aiven checks. Live OpenAI grounding remains unverified.
+- GET search terms may appear in browser or access logs. The search activity table excludes them.
 - Browser workspace access depends on cookies; records should be transferred to a Google account before signing out when continued access is required.
 
 ## A6 Decision Support
@@ -643,7 +684,7 @@ The current `UserThreat` schema has no structured source dates or source URL, so
 
 ### A6 verification
 
-Local verification including A6 reliability handling: **252 passed, 8 live MySQL tests skipped** with `RUN_MYSQL_INTEGRATION=0`. Those automated tests did not apply a live migration or call a provider. A separate live schema repair is documented below. A separate scripted Edge evaluation is documented below; real-account interaction and comprehensive accessibility remain unverified.
+The earlier A6 reliability run recorded **252 passed and 8 skipped** with `RUN_MYSQL_INTEGRATION=0`. The [final verification](#final-verification) includes later Aiven and browser checks. Real Google sign-in and comprehensive accessibility remain outside the scripted checks.
 
 `tests/test_decision_support.py` exercises severity/relevance tradeoffs, stable tie-breaking, snapshot score reconstruction, unknown severity, distinct alternatives and shortfalls, multi-record citations, confidence checks, freshness boundaries and inconsistent dates, unsafe links, invalid artifacts, subset coverage, and input preservation without Flask routes or a provider. `tests/test_summary_ui.py` additionally checks snapshot rendering after current records are deleted, no new provider call, escaping, evidence anchors, unchanged A5 metadata/output, and existing owner isolation. Run `python -m pytest -q`; live MySQL tests remain opt-in. These tests do not establish live-provider factual quality or live MySQL migration status.
 
@@ -690,7 +731,7 @@ Display events are browser visibility acknowledgements, not proof of human atten
 
 3. The client prompts for the password. The migration creates only four missing tables, in parent-first order, with foreign keys, unique keys and CHECK constraints. It does not alter, truncate, drop, or reset existing data. MySQL DDL commits implicitly: it cannot be treated as one rollbackable migration transaction. If provisioning stops partway, inspect the created schemas and rerun to create missing tables; `IF NOT EXISTS` does not validate or fix existing mismatched tables. Do not drop existing data to recover.
 4. Restart Flask and open a saved summary. The decision session/options are stored on its first visit; this GET has a deliberate idempotent persistence side effect, but does not itself record display telemetry. On a session-save failure, the A5 summary remains available with an explicit persistence error. On decision/feedback database failures, the transaction rolls back, returns a safe 503, and permits retry. Application DML transactions roll back partial rows and telemetry together. Foreign keys restrict deletion of referenced A5/session/option evidence. There is no destructive downgrade or automatic data purge.
-5. Run `python -m pytest -q` for isolated tests. `tests/test_decision_storage.py` enables SQLite foreign keys and checks cross-session selection rejection at both service and database levels, actions, nullable feedback, idempotent telemetry, snapshots, ownership/workspace transfer, CSRF, and rollback/retry. The opt-in A6 test in `tests/test_mysql_integration.py` additionally checks MySQL foreign keys and concurrent session creation/submission after both migrations are provisioned. Set `RUN_MYSQL_INTEGRATION=1` only with a safe configured target; it inserts/deletes only UUID-owned test rows and performs no DDL. The separate live provisioning/read check is documented below; live decision-write, foreign-key enforcement, and concurrency tests remain unrun.
+5. Run `python -m pytest -q` for isolated tests. `tests/test_decision_storage.py` checks cross-session selection rejection at service and database levels, actions, nullable feedback, idempotent telemetry, snapshots, ownership/workspace transfer, CSRF, and rollback/retry. The opt-in A6 test in `tests/test_mysql_integration.py` checks MySQL foreign keys and concurrent session creation/submission. Run it with `RUN_MYSQL_INTEGRATION=1` after `upgrade-final`. It writes and cleans up UUID-owned test rows and performs no DDL. See [final verification](#final-verification).
 
 ## A6 Reliability and Recovery
 
@@ -728,7 +769,7 @@ Use an isolated development environment and synthetic records owned by a test ac
 
 An additional end-to-end regression blocks every `requests` HTTP transport call and the summary generator while opening A5 evidence, creating/reviewing a decision session, acknowledging display, selecting an alternative, saving rating/comment, and revisiting history. This verifies that the decision workflow reuses stored A5 evidence without extra external threat-data or AI calls.
 
-The focused A5/A6/search suite completed with **164 passed**; the full regression suite completed with **252 passed, 8 skipped**. Live provider output/grounding, real-account browser use, comprehensive accessibility, and live MySQL decision-write/foreign-key-enforcement/concurrency behavior remain unverified. Separate live migration and read verification is documented below. The separate real Edge fixture run below covers specific browser smoke-checks; full manual evaluation remains planned. Routine tests use mocked providers and disposable SQLite; the live MySQL suite is explicitly disabled for this verification.
+The earlier A6 run recorded **164 passed** in the focused A5/A6/search suite and **252 passed, 8 skipped** in the full isolated suite. The [final verification](#final-verification) includes later live MySQL writes and a scripted Edge run. Real user evaluation remains planned.
 
 ### Live schema repair and route verification
 
@@ -764,7 +805,9 @@ The browser run actually observed a Critical option placed before two more relev
 | Uncertainty | Low confidence and missing source evidence are conspicuous; confidence is separate from severity and is not a measured probability. | Whether users understand that valid citations and High confidence do not prove factual correctness, and avoid assuming their own systems are affected. |
 | User control | Accept, reject, select-alternative, optional feedback, search revision and session history are available. Scripted override persisted in SQLite. | Whether the controls are discoverable and whether users understand that accepting performs no remediation. One retained decision/feedback submission per session limits later edits. |
 
-### Small classmate evaluation procedure — planned
+### Optional future A6 evaluation
+
+The presentation uses the [two credit-free user tasks](docs/final-user-evaluation.md). The procedure below describes an optional follow-up focused on saved decision sessions.
 
 Use a non-sensitive saved summary with three supported threats, including a severity/relevance tradeoff, plus a one-option case. Use a fresh session per classmate/task where a different decision is required. Explain whether A5 content is real-provider output or a mocked fixture, and that this is a decision aid, not live incident response. Do not present the scripted browser comment as a participant response.
 
@@ -779,9 +822,9 @@ For each attempt, record the scenario/session ID, observed completion or difficu
 
 ## A6 Screenshots
 
-**Actual browser screenshots, synthetic fixture data.** These images were captured from the existing Flask interface in Microsoft Edge, using a temporary SQLite database and structured, validated **mocked A5 output**. They are not AI-generated pictures, live provider results, real incidents, or classmate feedback. The scripted saved comment is labeled as a fixture; no usefulness rating was supplied. Capture-only CSS hides the sticky navigation and its transitions for element crops so it does not obscure evidence; production styling is unchanged.
+**Scripted Edge test · Synthetic SQLite records · Mocked A5 output.** The nine images came from the Flask interface in Microsoft Edge. All displayed severity and mitigation values describe fixture records. The stored comment was entered by the test script and the usefulness rating was left blank. Capture-only CSS hides sticky navigation for some crops. [Browser test evidence](docs/a6-browser-evaluation.json)
 
-| Required view | Actual screenshot | What it demonstrates |
+| View | Scripted screenshot | What it demonstrates |
 | --- | --- | --- |
 | Recommendation and explanation | [a6-recommendation-explanation.png](docs/screenshots/a6-recommendation-explanation.png) | Primary Critical threat, influential factors, exact supporting ID, cited finding and stored mitigation. |
 | First alternative | [a6-alternative-high.png](docs/screenshots/a6-alternative-high.png) | Distinct High-severity option with evidence and a severity/relevance tradeoff. |
@@ -802,8 +845,6 @@ Reproduce the isolated browser check and all nine images from the repository roo
 ```
 
 The utility requires optional Playwright and installed Microsoft Edge. If Playwright is missing, install it in the documentation environment with `.\.venv\Scripts\python.exe -m pip install playwright`. It uses the installed Edge channel; the application does not require Playwright. It blocks external application HTTP calls, uses an in-memory SQLite URI explicitly, does not modify MySQL or sign into a real account, and writes only the screenshot files and `docs/a6-browser-evaluation.json`. The JSON reports only asserted browser checks, with human evaluation marked planned.
-
-To capture your own live-development screenshots instead, sign into the correct account/workspace at `http://127.0.0.1:5000`, open a valid saved summary, and choose **Review investigation priorities**. In Edge, use **Ctrl+Shift+S**, select the requested area and save it under the exact filename in the table. Capture the primary card; each alternative card; the primary confidence callout; the comparison table; and **Your investigation decision** before submitting. In a separate test session, optionally submit a real decision/comment, reopen it, and capture the saved confirmation. Open **Decisions** and include the **Saved summaries** button in the history capture. For the fallback image, use a separate summary with only one supported threat and include the shortfall message. Avoid personal account details, keys, environment files and console output. Do not modify real evidence just to manufacture a fallback, and do not replace fixture screenshots with live captures without updating their provenance labels.
 
 ## Future Work After Deployment
 
@@ -833,8 +874,8 @@ The following broader extensions remain proposals; the initial A6 severity/relev
 | Failure handling and rollback | Implemented | Empty retrieval skips provider; configuration, rate, timeout, provider, validation, and database failures have safe messages; failed writes roll back. |
 | Automated A5 and regression tests | Implemented | Documented run: 154 passed and 7 skipped using mocked provider responses and isolated SQLite. |
 | Manual factual-grounding review | Checklist implemented; live review remains | Use `docs/a5-grounding-checklist.md`; no live-provider output was claimed or reviewed in the documented run. |
-| Required A5 screenshots | Remaining documentation gap | Exact capture steps and suggested filenames are listed above; no unverified or broken screenshot links were added. |
-| Live OpenAI and MySQL verification | Partial | Live TLS connection, migration definitions, and summary/decision history reads verified. Provider output, browser interaction, decision writes and concurrency remain unverified live. |
+| A5 screenshots | Scripted failure captured | Edge shows the 429 warning and preserved search results. A successful live generation screenshot remains unavailable. |
+| Live OpenAI and MySQL verification | MySQL verified | Aiven migration, reads, decision writes and concurrency were verified. Edge used a scripted summary. Live OpenAI output remains unverified. |
 
 ## A6 Requirement Checklist
 
@@ -852,15 +893,15 @@ The following broader extensions remain proposals; the initial A6 severity/relev
 | Distinguish relevance, priority and confidence | Implemented; documented | Search matching differs from severity-led investigation order and rule-based evidence assessment. |
 | Exact confidence rubric and freshness threshold | Implemented; documented/tested | High/Medium/Low checks and complete-day 0–90/91+ boundary described; missing evidence lowers confidence or prevents a recommendation. |
 | Compare cybersecurity criteria and unknown values | Implemented; browser checked | Eight-column comparison includes targets/categories, source freshness, mitigation and confidence reasons. Real applicability/source fields are often unavailable. |
-| Accept, reject and select alternative | Implemented; automated/browser checks | Role/session validation, reject with null selection, saved confirmation; scripted browser alternative persisted in SQLite. Live MySQL decision-write check remains. |
+| Accept, reject and select alternative | Implemented and tested | Scripted browser controls saved an alternative in SQLite. The Aiven suite verified decision persistence separately. Decision review of real OpenAI output remains unverified. |
 | Optional usefulness rating and comments | Implemented; tested | 1–5 scale, NULL when skipped, independent optional comment, UTC timestamps. No human ratings collected; no automatic learning/retraining. |
 | Store displayed session/options/explanations/confidence | Implemented; schema applied | Four A6 tables reference A5 rather than duplicate its source context. Historical presentation stays frozen. |
-| Foreign keys, owner access and CSRF | Implemented; automated checks | Composite session/option FK, trusted session ownership and CSRF. Definitions verified live; live enforcement/concurrency test remains unrun. |
+| Foreign keys, owner access and CSRF | Implemented and tested | Composite session/option FK, trusted session ownership and CSRF. The live MySQL suite checked foreign-key enforcement and concurrency. |
 | Telemetry and duplicate handling | Implemented; tested | Visibility acknowledgements and decision/alternative/feedback/rating events; unique keys and transactional writes. Browser signals are not proof of human attention. |
 | Failure handling and fallback paths | Implemented; tested | Empty/short options, missing evidence, Low confidence, provider outage and failed writes; no fabricated output or false save confirmation. |
 | Responsive interface and Saved summaries navigation | Implemented; browser smoke-checked | Correct button label opens history; 390px table scrolling/page width checked. Comprehensive keyboard/screen-reader and real-account review remain. |
 | Automated and actual browser evaluation | Completed for documented fixtures | 252 passed/8 skipped; 14 scripted browser checks. Results and provenance retained in JSON; no security-outcome claim. |
-| Classmate usefulness/explanation/control evaluation | Planned | Procedure provided. Participants, human ratings, timings, task outcomes and recommendations must be recorded after actual testing. |
+| Classmate evaluation without AI credits | Planned | Two tasks assess search, evidence interpretation, and search activity. Record only actual participant observations. |
 | Required A6 screenshots | Captured | Nine real Edge UI images, including explanation, two alternatives, confidence, comparison, feedback, saved choice, history label and one-option fallback. Synthetic fixture/mock-provider provenance is explicit. |
 | Live deployment verification | Partial | TLS, additive migration/schema and history reads verified. Real-provider factual grounding, real-account browser flow, MySQL decision writes and concurrent writes remain. |
 | Future improvement plan | Documented; not implemented | Richer applicability/source context, reviewed feedback and controlled ranking comparisons after deployment; no automatic adaptation claimed. |

@@ -56,7 +56,10 @@
         <h2>{{ threat.name }}</h2>
         <p>{{ threat.description }}</p>
         <dl>
-            <div><dt>Recommended action</dt><dd>{{ threat.mitigation }}</dd></div>
+            <div><dt>Recommended action</dt><dd>{{ threat.mitigation or 'No documented mitigation' }}</dd></div>
+            {% if threat.source_provider %}
+            {% with record=threat, original_source=threat.source_url %}{% include '_source_provenance.html' %}{% endwith %}
+            {% endif %}
         </dl>
     </article>
     {% else %}

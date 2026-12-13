@@ -16,6 +16,7 @@
         <div><dt>Target</dt><dd>{{ record.target or 'Unknown — not recorded' }}</dd></div>
         <div><dt>Category</dt><dd>{{ record.category or 'Unknown — not recorded' }}</dd></div>
         <div><dt>Source</dt><dd>{% if source_url %}<a href="{{ source_url }}" rel="noopener noreferrer">Original source #{{ record.record_id }}</a>{% else %}Unknown — no usable source URL{% endif %}</dd></div>
+        {% include '_source_provenance.html' %}
         <div><dt>Published / updated</dt><dd>{{ record.source_published_at or 'Unknown' }} / {{ record.source_updated_at or 'Unknown' }}</dd></div>
     </dl>
     <h2 id="mitigation">Existing documented mitigation</h2>

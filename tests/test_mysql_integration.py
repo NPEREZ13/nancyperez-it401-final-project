@@ -11,7 +11,7 @@ import pytest
 from sqlalchemy.exc import SQLAlchemyError
 
 from app import create_app
-from models import ProfileDevice, UserThreat, db
+from models import ProfileDevice, SearchEvent, UserThreat, db
 from tests.test_database import DEVICE, THREAT
 
 pytestmark = pytest.mark.skipif(
@@ -27,7 +27,7 @@ def live_app():
     yield app, owner, other_owner
     with app.app_context():
         try:
-            for model in (ProfileDevice, UserThreat):
+            for model in (ProfileDevice, SearchEvent, UserThreat):
                 db.session.execute(db.delete(model).where(model.owner_sub.in_([owner, other_owner])))
             db.session.commit()
         except Exception:

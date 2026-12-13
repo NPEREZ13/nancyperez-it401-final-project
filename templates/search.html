@@ -6,6 +6,7 @@
     <p><a class="clear-filter" href="{{ url_for('auth.login') }}">Sign in with Google</a> to search your saved threats, or <a class="clear-filter" href="{{ url_for('add_threat') }}">add a threat</a> to start a private workspace.</p>
     {% else %}
     <p>Enter a keyword or phrase to search your saved records.</p>
+    <p><a class="clear-filter" href="{{ url_for('search_activity') }}">View search activity</a></p>
     {% endif %}
 {% endif %}
 
@@ -13,6 +14,7 @@
     <input type="hidden" name="tab" value="{{ active_tab }}">
     {% if showing_demo and has_workspace %}<input type="hidden" name="collection" value="demo">{% endif %}
     {% if active_tab == 'search' %}
+    <input type="hidden" name="activity" value="submission">
     <div class="filter-field search-field">
         <label for="q">Keyword or phrase</label>
         <input

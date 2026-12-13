@@ -75,15 +75,17 @@ def _context_record(record):
         "target": record.get("target"),
         "mitigation": record.get("mitigation"),
         "source_url": _safe_source_url(record.get("source_url")),
-        "source_published_at": record.get("source_published_at"),
-        "source_updated_at": record.get("source_updated_at"),
     }
+    provenance_fields = (
+        "source_provider", "source_external_id", "source_published_at", "source_updated_at",
+        "source_acquired_at", "source_edited_at",
+    )
     truncated_fields = []
     for field in (
         "name", "description", "severity", "category", "target", "mitigation",
-        "source_published_at", "source_updated_at",
+        *provenance_fields,
     ):
-        projected[field], truncated = _bounded_text(projected[field])
+        projected[field], truncated = _bounded_text(record.get(field))
         if truncated:
             truncated_fields.append(field)
     projected["truncated_fields"] = truncated_fields

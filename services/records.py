@@ -46,7 +46,7 @@ def owned_query(model, owner):
     return db.select(model).where(model.owner_sub == owner)
 
 
-def validate_record(kind, data, partial=False):
+def validate_record(kind, data, partial=False, *, acquired=False):
     if not isinstance(data, dict):
         raise ValueError("Expected a JSON object.")
     limits = ({"name": 120, "severity": 10, "category": 80,
@@ -64,7 +64,7 @@ def validate_record(kind, data, partial=False):
         if key not in data:
             continue
         value = data[key]
-        if not isinstance(value, str) or not value.strip():
+        if not isinstance(value, str) or (not value.strip() and not (acquired and key == "mitigation")):
             raise ValueError(f"{key} must be a nonempty string.")
         value = value.strip()
         if len(value) > limit or (key in ("description", "mitigation") and len(value.encode("utf-8")) > limit):
@@ -72,6 +72,8 @@ def validate_record(kind, data, partial=False):
         cleaned[key] = value
     if "severity" in cleaned:
         canonical = {v.casefold(): v for v in ("Critical", "High", "Medium", "Low", "Info")}
+        if acquired:
+            canonical["unknown"] = "Unknown"
         if cleaned["severity"].casefold() not in canonical:
             raise ValueError("severity must be Critical, High, Medium, Low, or Info.")
         cleaned["severity"] = canonical[cleaned["severity"].casefold()]
